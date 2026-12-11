@@ -80,6 +80,21 @@ pub fn input_is_winlogon() -> Option<bool> {
     }
 }
 
+/// 读取到用户桌面 `Default` 才返回 `Some(true)`（锁屏封面渲染在这里）。
+pub fn input_is_default() -> Option<bool> {
+    unsafe {
+        let input = OpenInputDesktop(
+            DESKTOP_CONTROL_FLAGS(0),
+            false,
+            DESKTOP_ACCESS_FLAGS(GENERIC_ALL.0),
+        )
+        .ok()?;
+        let target = name(input);
+        let _ = CloseDesktop(input);
+        Some(target.is_some_and(|n| n.eq_ignore_ascii_case("Default")))
+    }
+}
+
 /// 自动解锁在独立线程上绑定 Winlogon，整个尝试期间都留在这个桌面。
 pub struct WinlogonDesktop {
     previous: HDESK,

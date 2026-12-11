@@ -137,9 +137,14 @@ pub(super) fn attempt(password: &str, cancelled: &dyn Fn() -> bool) -> UnlockRes
     let deadline = Instant::now() + FIELD_WAIT;
     let mut next_reveal = Instant::now();
     let mut reveal_attempts = 0;
+    let mut wake_attempts = 0;
     let mut found_field = false;
     let mut desktop_guard: Option<WinlogonDesktop> = None;
     while !cancelled() && Instant::now() < deadline && session_locked(session) == Some(true) {
+        if desktop::input_is_winlogon() == Some(false) {
+            // 输入桌面不在 Winlogon：线程可能还绑在上面，丢掉附着让它跟回输入桌面。
+            desktop_guard = None;
+        }
         if desktop::input_is_winlogon() == Some(true) {
             // 桌面可能刚从锁屏封面切过来：附着一次，后续循环复用。
             if desktop_guard.is_none()
@@ -166,13 +171,16 @@ pub(super) fn attempt(password: &str, cancelled: &dyn Fn() -> bool) -> UnlockRes
                     next_reveal = Instant::now() + REVEAL_RETRY;
                 }
             }
-        } else if reveal_attempts < MAX_REVEAL_ATTEMPTS
+        } else if desktop::input_is_default() == Some(true)
+            && wake_attempts < MAX_REVEAL_ATTEMPTS
             && Instant::now() >= next_reveal
             && !cancelled()
         {
             // Windows 11 26340 上锁屏封面渲染在 Default 桌面：在 Default 上发空格，让系统切到登录界面。
-            wake_lock_screen();
-            reveal_attempts += 1;
+            if session_locked(session) == Some(true) {
+                wake_lock_screen();
+                wake_attempts += 1;
+            }
             next_reveal = Instant::now() + REVEAL_RETRY;
         }
         thread::sleep(POLL);
