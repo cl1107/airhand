@@ -113,13 +113,6 @@ pub(super) fn attempt(password: &str, cancelled: &dyn Fn() -> bool) -> UnlockRes
         }
         Some(true) => {}
     }
-    let Some(_desktop) = WinlogonDesktop::attach() else {
-        info!(
-            input_is_winlogon = ?desktop::input_is_winlogon(),
-            "auto-unlock: could not attach to the Winlogon desktop"
-        );
-        return UnlockResult::ManualRequired;
-    };
     let Some(_com) = Com::init() else {
         info!("auto-unlock: could not initialize COM");
         return UnlockResult::ManualRequired;
@@ -145,25 +138,42 @@ pub(super) fn attempt(password: &str, cancelled: &dyn Fn() -> bool) -> UnlockRes
     let mut next_reveal = Instant::now();
     let mut reveal_attempts = 0;
     let mut found_field = false;
+    let mut desktop_guard: Option<WinlogonDesktop> = None;
     while !cancelled() && Instant::now() < deadline && session_locked(session) == Some(true) {
         if desktop::input_is_winlogon() == Some(true) {
-            if let Some(field) = credential_field(&automation, session, cancelled) {
-                found_field = true;
-                if still_focused(&automation, &field, session) {
-                    info!("auto-unlock: found the focused credential field");
-                    let result = submit(&automation, &field, session, password, cancelled);
-                    info!(?result, "auto-unlock: finished credential entry");
-                    return result;
-                }
-            } else if reveal_attempts < MAX_REVEAL_ATTEMPTS
-                && Instant::now() >= next_reveal
-                && !cancelled()
+            // 桌面可能刚从锁屏封面切过来：附着一次，后续循环复用。
+            if desktop_guard.is_none()
+                && let Some(guard) = WinlogonDesktop::attach()
             {
-                // Windows 接收空格后可能仍显示锁屏封面，等待凭据框出现，再决定是否重试。
-                reveal_lock_screen(session);
-                reveal_attempts += 1;
-                next_reveal = Instant::now() + REVEAL_RETRY;
+                desktop_guard = Some(guard);
             }
+            if desktop_guard.is_some() {
+                if let Some(field) = credential_field(&automation, session, cancelled) {
+                    found_field = true;
+                    if still_focused(&automation, &field, session) {
+                        info!("auto-unlock: found the focused credential field");
+                        let result = submit(&automation, &field, session, password, cancelled);
+                        info!(?result, "auto-unlock: finished credential entry");
+                        return result;
+                    }
+                } else if reveal_attempts < MAX_REVEAL_ATTEMPTS
+                    && Instant::now() >= next_reveal
+                    && !cancelled()
+                {
+                    // Windows 接收空格后可能仍显示锁屏封面，等待凭据框出现，再决定是否重试。
+                    reveal_lock_screen(session);
+                    reveal_attempts += 1;
+                    next_reveal = Instant::now() + REVEAL_RETRY;
+                }
+            }
+        } else if reveal_attempts < MAX_REVEAL_ATTEMPTS
+            && Instant::now() >= next_reveal
+            && !cancelled()
+        {
+            // Windows 11 26340 上锁屏封面渲染在 Default 桌面：在 Default 上发空格，让系统切到登录界面。
+            wake_lock_screen();
+            reveal_attempts += 1;
+            next_reveal = Instant::now() + REVEAL_RETRY;
         }
         thread::sleep(POLL);
     }
@@ -435,6 +445,21 @@ fn reveal_lock_screen(session: u32) {
         info!(
             inserted,
             "auto-unlock: sent Space to reveal the sign-in screen"
+        );
+    }
+}
+
+fn wake_lock_screen() {
+    let space = unsafe { MapVirtualKeyW(u32::from(VK_SPACE.0), MAPVK_VK_TO_VSC) } as u16;
+    let input = [
+        key_input(VIRTUAL_KEY(0), space, KEYEVENTF_SCANCODE),
+        key_input(VIRTUAL_KEY(0), space, KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP),
+    ];
+    if space != 0 {
+        let inserted = unsafe { SendInput(&input, size_of::<INPUT>() as i32) };
+        info!(
+            inserted,
+            "auto-unlock: sent Space to wake the lock screen"
         );
     }
 }

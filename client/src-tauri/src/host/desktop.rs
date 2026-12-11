@@ -96,9 +96,17 @@ impl WinlogonDesktop {
                 DESKTOP_ACCESS_FLAGS(GENERIC_ALL.0),
             )
             .ok()?;
-            if !name(attached).is_some_and(|n| n.eq_ignore_ascii_case("Winlogon"))
-                || SetThreadDesktop(attached).is_err()
+            let opened = name(attached);
+            if !opened
+                .as_deref()
+                .is_some_and(|n| n.eq_ignore_ascii_case("Winlogon"))
             {
+                debug!("auto-unlock: the input desktop is {opened:?}, not Winlogon");
+                let _ = CloseDesktop(attached);
+                return None;
+            }
+            if let Err(e) = SetThreadDesktop(attached) {
+                debug!("can't switch to the input desktop {opened:?}: {e}");
                 let _ = CloseDesktop(attached);
                 return None;
             }
