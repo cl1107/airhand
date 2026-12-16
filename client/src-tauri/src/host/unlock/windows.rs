@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use tracing::info;
 use windows::Win32::Foundation::{CloseHandle, HWND};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
@@ -49,10 +50,15 @@ pub(super) fn supported() -> bool {
 }
 
 pub(super) fn locked() -> Option<bool> {
-    supported()
+    let locked = supported()
         .then(current_session)
         .flatten()
-        .and_then(session_locked)
+        .and_then(session_locked);
+    info!(
+        ?locked,
+        "auto-unlock: checked whether the session is locked"
+    );
+    locked
 }
 
 fn current_session() -> Option<u32> {
@@ -89,6 +95,7 @@ fn session_locked(session: u32) -> Option<bool> {
 }
 
 pub(super) fn attempt(password: &str, cancelled: &dyn Fn() -> bool) -> UnlockResult {
+    info!("auto-unlock: starting Windows unlock attempt");
     if cancelled() || !supported() {
         return UnlockResult::ManualRequired;
     }
@@ -100,35 +107,53 @@ pub(super) fn attempt(password: &str, cancelled: &dyn Fn() -> bool) -> UnlockRes
     };
     match session_locked(session) {
         Some(false) => return UnlockResult::NotLocked,
-        None => return UnlockResult::ManualRequired,
+        None => {
+            info!("auto-unlock: could not confirm the session is locked");
+            return UnlockResult::ManualRequired;
+        }
         Some(true) => {}
     }
     let Some(_desktop) = WinlogonDesktop::attach() else {
+        info!(
+            input_is_winlogon = ?desktop::input_is_winlogon(),
+            "auto-unlock: could not attach to the Winlogon desktop"
+        );
         return UnlockResult::ManualRequired;
     };
     let Some(_com) = Com::init() else {
+        info!("auto-unlock: could not initialize COM");
         return UnlockResult::ManualRequired;
     };
-    let Ok(automation) = (unsafe {
+    let automation = match unsafe {
         CoCreateInstance::<_, IUIAutomation2>(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)
-    }) else {
-        return UnlockResult::ManualRequired;
+    } {
+        Ok(automation) => automation,
+        Err(error) => {
+            info!(code = ?error.code(), "auto-unlock: could not start UI Automation");
+            return UnlockResult::ManualRequired;
+        }
     };
     if unsafe {
         automation.SetConnectionTimeout(250).is_err()
             || automation.SetTransactionTimeout(250).is_err()
     } {
+        info!("auto-unlock: could not set UI Automation timeouts");
         return UnlockResult::ManualRequired;
     }
 
     let deadline = Instant::now() + FIELD_WAIT;
     let mut next_reveal = Instant::now();
     let mut reveal_attempts = 0;
+    let mut found_field = false;
     while !cancelled() && Instant::now() < deadline && session_locked(session) == Some(true) {
         if desktop::input_is_winlogon() == Some(true) {
             if let Some(field) = credential_field(&automation, session, cancelled) {
+                found_field = true;
                 if still_focused(&automation, &field, session) {
-                    return submit(&automation, &field, session, password, cancelled);
+                    info!("auto-unlock: found the focused credential field");
+                    let result = submit(&automation, &field, session, password, cancelled);
+                    info!(?result, "auto-unlock: finished credential entry");
+                    return result;
                 }
             } else if reveal_attempts < MAX_REVEAL_ATTEMPTS
                 && Instant::now() >= next_reveal
@@ -142,7 +167,16 @@ pub(super) fn attempt(password: &str, cancelled: &dyn Fn() -> bool) -> UnlockRes
         }
         thread::sleep(POLL);
     }
-    if session_locked(session) == Some(false) {
+    let locked = session_locked(session);
+    info!(
+        ?locked,
+        found_field,
+        reveal_attempts,
+        cancelled = cancelled(),
+        input_is_winlogon = ?desktop::input_is_winlogon(),
+        "auto-unlock: ended while waiting for a focused credential field"
+    );
+    if locked == Some(false) {
         UnlockResult::NotLocked
     } else {
         UnlockResult::ManualRequired
@@ -397,7 +431,11 @@ fn reveal_lock_screen(session: u32) {
         key_input(VIRTUAL_KEY(0), space, KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP),
     ];
     if space != 0 && at_lock_screen(session) {
-        unsafe { SendInput(&input, size_of::<INPUT>() as i32) };
+        let inserted = unsafe { SendInput(&input, size_of::<INPUT>() as i32) };
+        info!(
+            inserted,
+            "auto-unlock: sent Space to reveal the sign-in screen"
+        );
     }
 }
 
