@@ -1,0 +1,43 @@
+{
+  "name": "Airhand iOS（Clly 的非官方索引）",
+  "identifier": "io.github.cl1107.airhand.ios",
+  "sourceURL": "https://raw.githubusercontent.com/cl1107/airhand/refs/heads/altstore-source/source.json",
+  "subtitle": "只索引 Airhand 官方 GitHub Release 的 iOS IPA",
+  "description": "独立索引，非 Airhand 官方源。不会重新打包或托管 IPA。仅供 AltStore Classic。",
+  "website": "https://github.com/sqlpxc/airhand",
+  "iconURL": "https://raw.githubusercontent.com/sqlpxc/airhand/5b96bada0501ca107e823cc5407b06b5b8276c0c/ios/Airhand/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+  "tintColor": "#168CF5",
+  "apps": [
+    {
+      "name": "Airhand",
+      "bundleIdentifier": "app.airhand.ios",
+      "developerName": "Airhand (sqlpxc)",
+      "subtitle": "跨平台远程桌面",
+      "localizedDescription": "Airhand 的官方 iOS 构建，由 AltStore Classic 签名安装。",
+      "iconURL": "https://raw.githubusercontent.com/sqlpxc/airhand/5b96bada0501ca107e823cc5407b06b5b8276c0c/ios/Airhand/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "tintColor": "#168CF5",
+      "versions": [
+        {
+          "version": "0.4.7",
+          "buildVersion": "1",
+          "date": "2026-12-15T11:35:52Z",
+          "localizedDescription": "Airhand 官方 0.4.7 iOS 发布包。版本说明：https://github.com/sqlpxc/airhand/releases/tag/v0.4.7",
+          "downloadURL": "https://github.com/sqlpxc/airhand/releases/download/v0.4.7/Airhand_0.4.7_ios-unsigned.ipa",
+          "size": 7621852,
+          "sha256": "f732cfaf252ff5dd2d2650ce90938333692c8e6e0b1598ed1960c67ff0e9aab1",
+          "minOSVersion": "17.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [
+          "com.apple.security.application-groups"
+        ],
+        "privacy": {
+          "NSLocalNetworkUsageDescription": "Airhand 会尝试在局域网里和对方设备直连，画面和声音不再绕道服务器，延迟更低。",
+          "NSMicrophoneUsageDescription": "只在你打开“麦克风”时把声音转发给正在控制的电脑，供那里的会议软件和语音输入使用。"
+        }
+      }
+    }
+  ],
+  "news": []
+}
