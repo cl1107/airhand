@@ -23,8 +23,8 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
-    KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY, VK_BACK, VK_END, VK_HOME, VK_RETURN, VK_SHIFT,
-    VK_SPACE,
+    KEYEVENTF_SCANCODE, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
+    VK_BACK, VK_END, VK_HOME, VK_RETURN, VK_SHIFT, VK_SPACE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 use windows::core::{BSTR, PWSTR};
@@ -37,6 +37,8 @@ use super::UnlockResult;
 
 const POLL: Duration = Duration::from_millis(100);
 const FIELD_WAIT: Duration = Duration::from_secs(4);
+const REVEAL_RETRY: Duration = Duration::from_millis(750);
+const MAX_REVEAL_ATTEMPTS: usize = 2;
 const FOCUS_WAIT: Duration = Duration::from_millis(300);
 const CHAR_GAP: Duration = Duration::from_millis(15);
 const AUTO_SUBMIT_WAIT: Duration = Duration::from_millis(400);
@@ -120,14 +122,23 @@ pub(super) fn attempt(password: &str, cancelled: &dyn Fn() -> bool) -> UnlockRes
     }
 
     let deadline = Instant::now() + FIELD_WAIT;
-    let mut revealed = false;
-    while !cancelled() && Instant::now() < deadline && at_lock_screen(session) {
-        if let Some(field) = credential_field(&automation, session, cancelled) {
-            return submit(&automation, &field, session, password, cancelled);
-        }
-        if !revealed && !cancelled() {
-            // 锁屏封面可能盖住登录界面，空格只用于显示登录界面。
-            revealed = tap_at_lock_screen(session, VK_SPACE);
+    let mut next_reveal = Instant::now();
+    let mut reveal_attempts = 0;
+    while !cancelled() && Instant::now() < deadline && session_locked(session) == Some(true) {
+        if desktop::input_is_winlogon() == Some(true) {
+            if let Some(field) = credential_field(&automation, session, cancelled) {
+                if still_focused(&automation, &field, session) {
+                    return submit(&automation, &field, session, password, cancelled);
+                }
+            } else if reveal_attempts < MAX_REVEAL_ATTEMPTS
+                && Instant::now() >= next_reveal
+                && !cancelled()
+            {
+                // Windows 接收空格后可能仍显示锁屏封面，等待凭据框出现，再决定是否重试。
+                reveal_lock_screen(session);
+                reveal_attempts += 1;
+                next_reveal = Instant::now() + REVEAL_RETRY;
+            }
         }
         thread::sleep(POLL);
     }
@@ -278,7 +289,7 @@ fn submit(
     password: &str,
     cancelled: &dyn Fn() -> bool,
 ) -> UnlockResult {
-    if !still_focused(automation, field, session) || cancelled() {
+    if cancelled() {
         return UnlockResult::ManualRequired;
     }
     if !clear_field(automation, field, session) {
@@ -377,6 +388,17 @@ fn tap_at_lock_screen(session: u32, key: VIRTUAL_KEY) -> bool {
         key_input(key, 0, KEYEVENTF_KEYUP),
     ];
     at_lock_screen(session) && unsafe { SendInput(&input, size_of::<INPUT>() as i32) == 2 }
+}
+
+fn reveal_lock_screen(session: u32) {
+    let space = unsafe { MapVirtualKeyW(u32::from(VK_SPACE.0), MAPVK_VK_TO_VSC) } as u16;
+    let input = [
+        key_input(VIRTUAL_KEY(0), space, KEYEVENTF_SCANCODE),
+        key_input(VIRTUAL_KEY(0), space, KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP),
+    ];
+    if space != 0 && at_lock_screen(session) {
+        unsafe { SendInput(&input, size_of::<INPUT>() as i32) };
+    }
 }
 
 fn tap_shifted_at_lock_screen(session: u32, key: VIRTUAL_KEY) -> bool {
