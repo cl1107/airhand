@@ -553,6 +553,8 @@ export type SystemAction =
   | "volumeUp"
   | "volumeDown";
 
+export type UnlockResult = "unlocked" | "notLocked" | "manualRequired" | "failed";
+
 export type SessionEvent =
   | {
       type: "hello";
@@ -573,6 +575,8 @@ export type SessionEvent =
       /** 支持的系统操作 */
       actions: SystemAction[];
     }
+  | { type: "autoUnlock" }
+  | { type: "unlockResult"; result: UnlockResult }
   | { type: "displays"; displays: DisplayInfo[]; current: number; shown: number[] }
   | { type: "applications"; state: ApplicationState; windows: AppWindow[]; firstSeq: number }
   | {
@@ -727,6 +731,11 @@ export interface SessionTarget {
 export interface Backend {
   /** desktop = 桌面版（Tauri 窗口）；web = 网页版（浏览器） */
   readonly kind: "desktop" | "web";
+  readonly autoUnlock?: {
+    stored(key: string): Promise<boolean>;
+    save(options: { key: string; password: string }): Promise<void>;
+    remove(key: string): Promise<void>;
+  };
   appInfo(): Promise<AppInfo>;
   serverStatus(): Promise<ServerState>;
   /** 返回取消订阅的函数 */

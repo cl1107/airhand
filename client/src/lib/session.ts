@@ -38,6 +38,7 @@ import {
   type SavedDevice,
   type SessionEvent,
   type SessionTarget,
+  type UnlockResult,
   type MicState,
   type Platform,
   type PrivacyState,
@@ -184,6 +185,8 @@ export class RemoteSession implements GamepadTarget {
   hostCodecs: Codec[] = ["h264"];
   /** 对方报告的平台（hello 之前为 null，这时按 hostOs 猜） */
   hostPlatform: Platform | null = null;
+  autoUnlockAvailable = false;
+  autoUnlockResult: UnlockResult | null = null;
   /** 对方支持的系统操作（手机的返回、主页……）；电脑为空 */
   hostActions: SystemAction[] = [];
   encoder: EncoderState | null = null;
@@ -504,6 +507,8 @@ export class RemoteSession implements GamepadTarget {
     this.viewOnlyPending = false;
     this.stats = initialStats();
     if (this.application) this.clearApplication();
+    this.autoUnlockAvailable = false;
+    this.autoUnlockResult = null;
     // 光标的槽位是被控端为一个会话分配的：新的会话从头开始
     this.cursorSlots.clear();
     // 在连接之前清掉旧提示：被控端紧跟在 Hello 后面发的提示可能比 connect 的返回值先到
@@ -769,6 +774,12 @@ export class RemoteSession implements GamepadTarget {
         this.fitCodec();
         this.layout();
         this.updateView();
+        break;
+      case "autoUnlock":
+        this.autoUnlockAvailable = true;
+        break;
+      case "unlockResult":
+        this.autoUnlockResult = ev.result;
         break;
       case "displays":
         if (this.application) return;
