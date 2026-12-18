@@ -58,7 +58,7 @@ jobs:
           fi
       - name: Test protocol and link
         if: runner.os == 'Windows'
-        run: cargo test --locked -p airhand-proto -p airhand-link
+        run: cargo test --locked -p airhand-proto -p airhand-link --features airhand-link/console
       - name: Build desktop installer
         working-directory: client
         env:
