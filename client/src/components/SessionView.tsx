@@ -49,6 +49,7 @@ import {
   IconVolumeOff,
   IconWarn,
 } from "./Icons";
+import { AutoUnlock } from "./AutoUnlock";
 import { Popover } from "./Popover";
 import { RouteIndicator } from "./Route";
 import { SessionOverlay } from "./SessionOverlay";
@@ -801,6 +802,16 @@ export function SessionView({ s }: { s: RemoteSession }) {
             {menu === "scale" && <ScaleMenu s={s} onClose={closeMenu} />}
           </div>}
           <FullscreenControls fullscreen={immersive} target={s} onToggle={fullscreen} />
+          {live && s.autoUnlockAvailable && api.autoUnlock && s.hostKey && (
+            <AutoUnlock
+              key={s.hostKey}
+              hostKey={s.hostKey}
+              platform={s.hostPlatform}
+              storage={api.autoUnlock}
+              result={s.autoUnlockResult}
+              onOpen={() => setMenu(null)}
+            />
+          )}
           <span className="tb-sep" />
           <button
             className="tb-btn icon danger"

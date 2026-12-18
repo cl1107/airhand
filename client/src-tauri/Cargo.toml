@@ -53,6 +53,7 @@ opus = "0.4"
 ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
 semver = "1"
 sha2 = "0.10"
+zeroize = "1"
 
 [target.'cfg(windows)'.dependencies]
 # 注册表：虚拟显示器驱动的设置（src/host/virtual_display/device.rs）、登录的用户的设置（src/winsvc/user.rs）
@@ -91,6 +92,7 @@ windows = { version = "0.62", features = [
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_Security_Authorization",
   "Win32_Security_Cryptography",
+  "Win32_Security_Credentials",
   "Win32_System_Performance",
   # 有会话时不熄屏、不睡眠（PowerSetRequest，见 src/host/power.rs）
   "Win32_System_Power",
@@ -108,6 +110,7 @@ windows = { version = "0.62", features = [
   "Win32_Media_Audio",
   "Win32_Media_Audio_Endpoints",
   "Win32_System_StationsAndDesktops",
+  "Win32_UI_Accessibility",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_WindowsAndMessaging",
   "Win32_UI_HiDpi",
