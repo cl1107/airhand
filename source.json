@@ -18,6 +18,16 @@
       "tintColor": "#168CF5",
       "versions": [
         {
+          "version": "0.5.7",
+          "buildVersion": "1",
+          "date": "2026-12-21T16:02:36Z",
+          "localizedDescription": "Airhand 官方 0.5.7 iOS 发布包。版本说明：https://github.com/sqlpxc/airhand/releases/tag/v0.5.7",
+          "downloadURL": "https://github.com/sqlpxc/airhand/releases/download/v0.5.7/Airhand_0.5.7_ios-unsigned.ipa",
+          "size": 7887721,
+          "sha256": "c25333b08186af16956d57c70aa0239249ccec9dd75a7813bbfab7e9ac302e09",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.5.5",
           "buildVersion": "1",
           "date": "2026-12-21T04:12:19Z",
