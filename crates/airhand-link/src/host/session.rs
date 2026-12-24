@@ -589,7 +589,6 @@ async fn drive<P: Platform>(
                         Some(t) => t.handle(r).await,
                         None => super::terminal::unavailable(out, &r),
                     },
-                    Some(Request::Unlock(_)) if !confirmed => {}
                     Some(req) => platform.request(req).await?,
                 }
             }
@@ -1176,25 +1175,45 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn auto_unlock_requires_a_confirmed_handshake() {
+    async fn auto_unlock_requires_confirmation_and_control() {
         use airhand_proto::session::UnlockPassword;
+
+        let password = UnlockPassword::new("example credential".into()).unwrap();
+
+        // The real control stream accepts no request before its first-frame confirmation.
+        // The drive harness skips that framing layer, so exercise independent sessions:
+        // never confirm a fixture after injecting something the real stream would reject.
+        let mut h = unconfirmed(Admission::Known);
+        h.settle().await;
+        h.log.take();
+        h.send(ControllerMsg::Unlock(password.clone())).await;
+        h.settle().await;
+        assert!(h.log.take().is_empty());
+        h.task.abort();
+        let _ = (&mut h.task).await;
 
         let mut h = unconfirmed(Admission::Known);
         h.settle().await;
         h.log.take();
-        let password = UnlockPassword::new("example credential".into()).unwrap();
-        h.send(ControllerMsg::Unlock(password.clone())).await;
-        h.settle().await;
-        assert!(h.log.take().is_empty());
-
         h.confirm();
         h.settle().await;
         h.send(ControllerMsg::Unlock(password.clone())).await;
         h.settle().await;
         assert_eq!(
             h.log.take(),
-            [Call::Confirmed, Call::Request(Request::Unlock(password))]
+            [Call::Confirmed, Call::Request(Request::Unlock(password.clone()))]
         );
+
+        let mut intro = admitted(Admission::Known);
+        intro.mode = SessionMode::ViewOnly;
+        let mut viewer = with_intro(intro);
+        viewer.settle().await;
+        viewer.log.take();
+        viewer.confirm();
+        viewer.settle().await;
+        viewer.send(ControllerMsg::Unlock(password)).await;
+        viewer.settle().await;
+        assert_eq!(viewer.log.take(), [Call::Confirmed]);
     }
 
     /// 等不到确认（重放的握手消息）：会话结束，不显示；读任务没等到确认就结束了也一样
