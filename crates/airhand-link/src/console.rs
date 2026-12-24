@@ -129,6 +129,7 @@ pub struct Setup {
     /// 每个会话从开始连接到结束（连不上、断开）一直拿着它返回的东西，例如 macOS 桌面版在远程控制期间暂停 AWDL
     /// （客户端的 `awdl.rs`）。`None`：没有要做的
     pub session: Option<fn() -> SessionGuard>,
+    pub unlock: Option<crate::controller::UnlockStore>,
     /// 桌面版可选的本机视频输出。每条控制台连接独立，不能跨服务器按 ch 找画面。
     pub video: Option<Arc<dyn NativeVideo>>,
     /// 仍用 WebView 显示，但由本机解开特定格式。网页控制台不启用，避免原始像素上网。
@@ -446,6 +447,7 @@ where
         session: setup.session,
         video: setup.video,
         local_decode: setup.local_decode,
+        unlock: setup.unlock,
         tasks: JoinSet::new(),
     };
 
@@ -645,6 +647,7 @@ struct Console {
     session: Option<fn() -> SessionGuard>,
     video: Option<Arc<dyn NativeVideo>>,
     local_decode: Option<LocalDecode>,
+    unlock: Option<crate::controller::UnlockStore>,
     /// 进行中的 `connect`；控制台关闭时一起中止
     tasks: JoinSet<()>,
 }
@@ -848,6 +851,7 @@ impl Console {
                         Frontend::Desktop {
                             clipboard: new(),
                             sync: clipboard,
+                            unlock: self.unlock,
                         }
                     }
                     _ => Frontend::Browser,
@@ -1453,6 +1457,7 @@ mod tests {
             session: None,
             video: None,
             local_decode: None,
+            unlock: None,
         };
         let served = tokio::spawn(serve(pipe, setup));
         let mut next = async || match from_service.recv().await.unwrap() {
@@ -1538,6 +1543,7 @@ mod tests {
             session: Some(guard),
             video: None,
             local_decode: None,
+            unlock: None,
         };
         let served = tokio::spawn(serve(pipe, setup));
         to_service

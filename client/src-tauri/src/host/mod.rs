@@ -30,6 +30,7 @@ mod session;
 pub(crate) mod terminal;
 #[cfg(windows)]
 mod user_process;
+mod unlock;
 pub mod virtual_display;
 #[cfg(target_os = "linux")]
 pub(crate) mod wayland;

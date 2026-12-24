@@ -225,6 +225,7 @@ async fn connection(tcp: TcpStream, gate: Arc<Gate>, app: AppHandle) {
             codec: airhand_proto::session::Codec::Riv,
             open: riv_decoder,
         }),
+        unlock: crate::unlock_store::supported().then_some(crate::unlock_store::load),
     };
     let socket = ws
         .with(|m| future::ready(Ok::<_, tungstenite::Error>(to_tungstenite(m))))

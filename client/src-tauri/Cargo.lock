@@ -126,6 +126,7 @@ dependencies = [
  "x11rb",
  "xkbcommon",
  "yuvutils-rs",
+ "zeroize",
 ]
 
 [[package]]
@@ -173,6 +174,7 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "tracing",
+ "zeroize",
 ]
 
 [[package]]

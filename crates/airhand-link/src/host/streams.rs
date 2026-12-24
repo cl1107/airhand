@@ -319,6 +319,8 @@ pub(crate) fn request(m: ControllerMsg) -> Option<Request> {
             }
             Request::VirtualLayout(monitors)
         }
+        ControllerMsg::Unlock(password) if password.is_valid() => Request::Unlock(password),
+        ControllerMsg::Unlock(_) => return None,
         ControllerMsg::Terminal(Some(t)) => Request::Terminal(t),
         // 直连的回答交给直连任务，剪贴板里的文件交给 Files（都在读任务里）；对方版本新增的终端消息跳过
         ControllerMsg::Direct(_) | ControllerMsg::Files(_) | ControllerMsg::Terminal(None) => {

@@ -186,6 +186,9 @@ pub trait ClipboardSync: Send + 'static {
     }
 }
 
+/// 仅桌面控制台提供。按经过端到端握手验证的被控端公钥读取自动解锁密码。
+pub type UnlockStore = fn(&str) -> anyhow::Result<Option<String>>;
+
 /// 控制台在哪里。
 pub enum Frontend {
     /// 桌面控制台：本服务同步这台电脑的剪贴板
@@ -193,6 +196,7 @@ pub enum Frontend {
         clipboard: Box<dyn ClipboardSync>,
         /// 是否同步剪贴板（之后可用 [`Command::ClipboardSync`] 切换）
         sync: bool,
+        unlock: Option<UnlockStore>,
     },
     /// 剪贴板由界面自己同步（网页控制台的浏览器、Android）：被控端复制的文本作为
     /// [`SessionEvent::Clipboard`] 交给界面，界面复制的文本用 [`Command::Clipboard`] 发给被控端。
@@ -794,16 +798,24 @@ impl ControllerService {
                 let _ = answer.send(ControllerMsg::Direct(offer));
             }),
         });
-        let (mode, clipboard) = match frontend {
-            Frontend::Desktop { clipboard, sync } => {
+        let (mode, clipboard, unlock) = match frontend {
+            Frontend::Desktop {
+                clipboard,
+                sync,
+                unlock,
+            } => {
                 let enabled = Arc::new(AtomicBool::new(sync));
                 let mode = session::Mode::Desktop {
                     clip: Arc::new(Mutex::new(clipboard)),
                     enabled: enabled.clone(),
                 };
-                (mode, Some(enabled))
+                (
+                    mode,
+                    Some(enabled),
+                    unlock.map(|read| (read, secure::hex(&peer))),
+                )
             }
-            Frontend::Browser => (session::Mode::Browser, None),
+            Frontend::Browser => (session::Mode::Browser, None, None),
         };
         let io = session::SessionIo {
             control: link.control,
@@ -824,6 +836,7 @@ impl ControllerService {
             camera: (camera.clone(), link.camera),
             files: (files.clone(), files_task),
             remote: remote.clone(),
+            unlock,
         };
         let registration = link.registration;
         let inner = self.inner.clone();
