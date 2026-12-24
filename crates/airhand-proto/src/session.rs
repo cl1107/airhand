@@ -291,12 +291,12 @@ pub enum HostMsg {
     #[n(17)]
     Terminal(#[cbor(n(0), with = "crate::cbor::opt", has_nil)] Option<TermEvent>),
     /// 被控端支持自动解锁。仅在握手确认后发送一次。
-    #[n(200)]
+    #[n(60000)]
     AutoUnlock {
         #[n(0)]
         locked: bool,
     },
-    #[n(201)]
+    #[n(60001)]
     UnlockResult(#[n(0)] UnlockResult),
     /// 本会话的无线扩展屏。没有这项功能的平台不发
     #[n(18)]
@@ -1200,7 +1200,7 @@ pub enum ControllerMsg {
     #[n(24)]
     VirtualLayout(#[n(0)] Vec<VirtualMonitor>),
     /// 仅在被控端确认当前会话已锁屏后发送。
-    #[n(200)]
+    #[n(60000)]
     Unlock(#[n(0)] UnlockPassword),
 }
 
