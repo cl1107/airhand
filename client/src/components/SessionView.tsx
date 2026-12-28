@@ -54,7 +54,7 @@ import { Popover } from "./Popover";
 import { RouteIndicator } from "./Route";
 import { SessionOverlay } from "./SessionOverlay";
 import { ShortcutPicker, SystemShortcuts } from "./SystemShortcuts";
-import { FullscreenControls, SessionToolbar } from "./SessionToolbar";
+import { SessionToolbar, ToolbarControls } from "./SessionToolbar";
 import { QualityPanel, fmtKbps } from "./QualityPanel";
 import { VirtualDisplayPanel } from "./VirtualDisplayPanel";
 import { ExtensionPositionPicker } from "./ExtensionPositionPicker";
@@ -147,6 +147,7 @@ const MOUSE_ICONS: Record<MouseMode, typeof IconMouse> = { auto: IconMouse, desk
 
 export function SessionView({ s }: { s: RemoteSession }) {
   const hostMuteId = useId();
+  const swapId = useId();
   // 订阅语言切换（文案直接用导入的 t）
   useT();
   useSession(s);
@@ -247,7 +248,7 @@ export function SessionView({ s }: { s: RemoteSession }) {
   const rttClass = rtt == null ? "" : rtt < 60 ? "good" : rtt < 150 ? "ok" : "bad";
 
   return (
-    <div className={`session-view ${immersive ? "immersive" : ""}`}>
+    <div className="session-view">
       <SessionToolbar fullscreen={immersive}>
         {/* 像浏览器的地址栏：连的是哪台、现在怎么样 */}
         <div className="addr">
@@ -525,12 +526,14 @@ export function SessionView({ s }: { s: RemoteSession }) {
                       </button>
                     ))}
                 <ShortcutPicker s={s} />
-                {s.hostPlatform === "mac" && (
+                {s.canSwapCtrlCommand && (
                   <>
                     <div className="dd-sep" />
-                    <label className="dd-item toggle">
+                    <label className="dd-item toggle" htmlFor={swapId}>
                       <span>{t("session.swapCtrlCommand")}</span>
                       <input
+                        id={swapId}
+                        aria-describedby={s.hostPlatform === "windows" ? `${swapId}-hint` : undefined}
                         type="checkbox"
                         className="switch"
                         checked={s.swapCtrlCommand}
@@ -541,6 +544,9 @@ export function SessionView({ s }: { s: RemoteSession }) {
                         }}
                       />
                     </label>
+                    {s.hostPlatform === "windows" && (
+                      <div id={`${swapId}-hint`} className="dd-foot muted small">{t("session.swapCtrlCommandWindowsHint")}</div>
+                    )}
                   </>
                 )}
               </Dropdown>
@@ -813,7 +819,6 @@ export function SessionView({ s }: { s: RemoteSession }) {
             </button>
             {menu === "scale" && <ScaleMenu s={s} onClose={closeMenu} />}
           </div>}
-          <FullscreenControls fullscreen={immersive} target={s} onToggle={fullscreen} />
           {live && s.autoUnlockAvailable && api.autoUnlock && s.hostKey && (
             <AutoUnlock
               key={s.hostKey}
@@ -824,6 +829,8 @@ export function SessionView({ s }: { s: RemoteSession }) {
               onOpen={() => setMenu(null)}
             />
           )}
+        </div>
+        <ToolbarControls fullscreen={immersive} target={s} onToggle={fullscreen}>
           <span className="tb-sep" />
           <button
             className="tb-btn icon danger"
@@ -833,7 +840,7 @@ export function SessionView({ s }: { s: RemoteSession }) {
           >
             <IconPower size={17} />
           </button>
-        </div>
+        </ToolbarControls>
       </SessionToolbar>
 
       <div
