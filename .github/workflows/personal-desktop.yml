@@ -22,6 +22,9 @@ jobs:
       github.ref == 'refs/heads/personal/desktop' && github.actor_id == '21985353'
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
+    environment:
+      name: personal-desktop
+      deployment: false
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -38,7 +41,13 @@ jobs:
     steps:
       - name: Check Mac runner account and Xcode
         if: matrix.platform == 'macos-arm64'
+        env:
+          SIGNING_RUNNER: ${{ vars.AIRHAND_MAC_RUNNER }}
         run: |
+          if [[ "$RUNNER_NAME" != "$SIGNING_RUNNER" ]]; then
+            echo "::error::This runner does not hold the personal signing identity."
+            exit 1
+          fi
           if [[ "$(id -u)" == 0 || " $(id -Gn) " == *" admin "* ]]; then
             echo "::error::Register the Mac runner under a dedicated non-admin account."
             exit 1
@@ -75,7 +84,17 @@ jobs:
           AIRHAND_SERVER: 127.0.0.1:4433
         run: |
           npm ci --no-audit --no-fund
-          npx --no-install tauri build --target "$TARGET"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            npx --no-install tauri build --target "$TARGET" --bundles app
+          else
+            npx --no-install tauri build --target "$TARGET"
+          fi
+      - name: Sign Mac app and verify installer
+        if: matrix.platform == 'macos-arm64'
+        env:
+          AIRHAND_MAC_KEYCHAIN_PASSWORD: ${{ secrets.AIRHAND_MAC_KEYCHAIN_PASSWORD }}
+          AIRHAND_MAC_CERT_SHA256: ${{ vars.AIRHAND_MAC_CERT_SHA256 }}
+        run: bash .github/scripts/personal-mac.sh client/src-tauri/target/${{ matrix.target }}/release/bundle
       - name: Collect installer
         env:
           TARGET: ${{ matrix.target }}
@@ -86,7 +105,7 @@ jobs:
           shopt -s nullglob
           root="client/src-tauri/target/$TARGET/release/bundle"
           case "$PLATFORM" in
-            macos-arm64) files=("$root"/dmg/*.dmg); ext=.dmg ;;
+            macos-arm64) files=("$root/dmg/Airhand.dmg"); ext=.dmg ;;
             windows-x64) files=("$root"/nsis/*-setup.exe); ext=-setup.exe ;;
             *) exit 1 ;;
           esac
