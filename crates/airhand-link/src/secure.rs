@@ -1014,6 +1014,7 @@ pub fn controller_intro(
         mode: SessionMode::Desktop,
         route: None,
         extension_position: None,
+        extension_local_cursor: None,
     }
 }
 

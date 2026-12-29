@@ -22,6 +22,7 @@ export function requestsPairing(kind?: string) {
 export interface ResolutionDraft {
   local: boolean;
   position?: ExtensionPosition;
+  localCursor?: boolean;
   /** 本机模式未指定方向时跟随屏幕；自定义默认按输入的宽高。 */
   landscape?: boolean;
   followCustom?: boolean;
@@ -29,7 +30,11 @@ export interface ResolutionDraft {
   height: string;
 }
 
-export interface ExtensionChoice extends ExtensionResolution { follow?: boolean; position?: ExtensionPosition }
+export interface ExtensionChoice extends ExtensionResolution {
+  follow?: boolean;
+  position?: ExtensionPosition;
+  localCursor?: boolean;
+}
 export const ORIENTATIONS = ["follow", "landscape", "portrait"] as const;
 export type Orientation = typeof ORIENTATIONS[number];
 

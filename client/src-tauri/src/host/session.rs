@@ -279,7 +279,14 @@ pub async fn run(inc: Incoming, gate: Arc<DesktopGate>) -> Result<()> {
                     session_id, senders, slot, identity,
                 )));
             }
-            let mut desktop = Desktop::new(session_id, senders, slot, admitted.key, admitted.mode);
+            let mut desktop = Desktop::new(
+                session_id,
+                senders,
+                slot,
+                admitted.key,
+                admitted.mode,
+                admitted.extension_local_cursor,
+            );
             desktop.identity = Some(identity);
             #[cfg(windows)]
             let desktop = Either::Left(desktop);
@@ -305,6 +312,8 @@ struct Desktop {
     gate: Option<Arc<DesktopGate>>,
     /// 握手指定的独立扩展屏：没有这块屏时不采集，不能切到普通桌面。
     extension: Option<ExtensionResolution>,
+    /// 独立扩展屏协商启用控制端本地光标：停止强制合成远端光标，复用普通桌面光标路径。
+    extension_local_cursor: bool,
     /// 认证完成后暂存，控制端确认了握手（[`Platform::confirmed`]）才发布为活动控制端。
     identity: Option<(
         Arc<DesktopGate>,
@@ -362,6 +371,7 @@ struct Desktop {
         Option<bool>,
         bool,
         Option<ExtensionPosition>,
+        Option<bool>,
     )>,
     #[cfg(windows)]
     virtual_sent: Option<airhand_proto::session::VirtualDisplayStatus>,
@@ -457,17 +467,21 @@ impl Desktop {
         presence: ending::Slot,
         controller: gamepad::Controller,
         mode: SessionMode,
+        extension_local_cursor: bool,
     ) -> Self {
         let screens = virtual_display::join(session_id);
+        let extension = match mode {
+            SessionMode::Extension(size) => Some(size),
+            _ => None,
+        };
+        let view_only = mode == SessionMode::ViewOnly;
         Self {
             session_id,
-            view_only: mode == SessionMode::ViewOnly,
+            view_only,
             controller,
             gate: None,
-            extension: match mode {
-                SessionMode::Extension(size) => Some(size),
-                _ => None,
-            },
+            extension,
+            extension_local_cursor: extension.is_some() && !view_only && extension_local_cursor,
             identity: None,
             confirmed: false,
             auto_unlock_announced: false,
@@ -551,6 +565,11 @@ impl Desktop {
         Ok(())
     }
 
+    /// 独立扩展屏是否启用控制端本地光标：确认字段与实际绘制策略使用同一份决定。
+    fn extension_local_cursor_enabled(&self) -> bool {
+        self.extension.is_some() && !self.view_only && self.extension_local_cursor
+    }
+
     fn send_display_status(&mut self, state: Option<ExtensionState>) -> Result<()> {
         #[cfg(windows)]
         if self.identity.is_none() && !self.view_only {
@@ -575,13 +594,15 @@ impl Desktop {
                 .extension
                 .map(|_| self.screens.extension_details())
                 .unwrap_or_default();
-            let status = (state, landscape, shared, position);
+            let local_cursor = self.extension_local_cursor_enabled().then_some(true);
+            let status = (state, landscape, shared, position, local_cursor);
             if self.extension_sent != Some(status) {
                 self.out.send(&HostMsg::Extension {
                     state,
                     landscape,
                     shared,
                     position,
+                    local_cursor,
                 })?;
                 self.extension_sent = Some(status);
             }
@@ -673,9 +694,11 @@ impl Desktop {
     /// 第 `stream` 路画面的画质：画质设置，短边上限和这一路按显示的大小要的取较严的
     fn stream_settings(&self, stream: usize) -> QualitySettings {
         let mut s = self.settings;
-        // 扩展或仅观看时操作者在电脑前，要看到电脑上真实的鼠标位置。
-        s.draw_cursor |=
-            self.view_only || self.extension.is_some() || self.extended_view.before.is_some();
+        // 扩展或仅观看时操作者在电脑前，要看到电脑上真实的鼠标位置；
+        // 独立扩展屏协商启用本地光标时不再强制合成，保留游戏模式等自请求（|=）。
+        let extension_view = self.extension.is_some() || self.extended_view.before.is_some();
+        let local_extension = self.extension_local_cursor_enabled();
+        s.draw_cursor |= self.view_only || (extension_view && !local_extension);
         if let Some(v) = self.view.get(stream) {
             s.max_short = stricter_short(s.max_short, v.max_short);
         }
@@ -1711,6 +1734,7 @@ mod tests {
             ending::Slot::default(),
             [0; 32],
             SessionMode::Desktop,
+            false,
         );
         desktop.sharing = Some(wayland::Sharing::new(Vec::new(), false));
         for request in [
@@ -1818,5 +1842,74 @@ mod tests {
             follow_view(&filling, &view(&[0]), &resized, Some("DISPLAY19")),
             view(&[0])
         );
+    }
+
+    #[tokio::test]
+    async fn extension_local_cursor_controls_draw_cursor_and_confirmation() {
+        use airhand_proto::framing;
+
+        let make = |mode, local_cursor| {
+            let (out, control, _bulk) = airhand_link::host::queue::channel();
+            let senders = Senders {
+                out,
+                video: vec![],
+                audio: mpsc::channel(1).0,
+                files: None,
+            };
+            (
+                Desktop::new(
+                    99,
+                    senders,
+                    ending::Slot::default(),
+                    [0; 32],
+                    mode,
+                    local_cursor,
+                ),
+                control,
+            )
+        };
+        let decode_ext = |control: &mut airhand_link::host::queue::LaneReceiver| {
+            std::iter::from_fn(|| control.try_recv())
+                .filter_map(|b| match framing::decode_known::<HostMsg>(&b[framing::PREFIX..]).unwrap() {
+                    HostMsg::Extension {
+                        state,
+                        local_cursor,
+                        ..
+                    } => Some((state, local_cursor)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+
+        let ext_mode = SessionMode::Extension(ExtensionResolution {
+            width: 2560,
+            height: 1600,
+        });
+
+        // 独立扩展屏 + 启用本地光标：默认不强制画光标，游戏模式（settings.draw_cursor=true）仍保留画光标，并确认 local_cursor=Some(true)
+        let (mut local_ext, mut ctl) = make(ext_mode, true);
+        assert!(!local_ext.stream_settings(0).draw_cursor);
+        local_ext.settings.draw_cursor = true;
+        assert!(local_ext.stream_settings(0).draw_cursor);
+        local_ext.settings.draw_cursor = false;
+        local_ext.send_display_status(Some(ExtensionState::On)).unwrap();
+        local_ext.send_display_status(Some(ExtensionState::On)).unwrap();
+        assert_eq!(decode_ext(&mut ctl), vec![(ExtensionState::On, Some(true))]);
+
+        // 独立扩展屏 + 未启用本地光标（旧端或默认关闭）：强制画光标，确认字段省略（None）
+        let (mut remote_ext, mut ctl) = make(ext_mode, false);
+        assert!(remote_ext.stream_settings(0).draw_cursor);
+        remote_ext.send_display_status(Some(ExtensionState::On)).unwrap();
+        assert_eq!(decode_ext(&mut ctl), vec![(ExtensionState::On, None)]);
+
+        // 仅观看模式：即使传了 true 也不生效，始终强制画光标
+        let (viewer, _ctl) = make(SessionMode::ViewOnly, true);
+        assert!(viewer.stream_settings(0).draw_cursor);
+
+        // 普通桌面 + 旧式扩展视图（extended_view.before）：始终强制画光标
+        let (mut legacy_ext, _ctl) = make(SessionMode::Desktop, true);
+        assert!(!legacy_ext.stream_settings(0).draw_cursor);
+        legacy_ext.extended_view.before = Some((vec![d(0, "Main", 0, 1920, 1080)], view(&[0])));
+        assert!(legacy_ext.stream_settings(0).draw_cursor);
     }
 }

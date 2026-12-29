@@ -226,7 +226,7 @@ export const emptyDraft = (): Draft => ({
   preset: DEFAULT_PRESET,
   pairing: "",
   mode: "desktop",
-  resolution: { local: true, width: "", height: "" },
+  resolution: { local: true, width: "", height: "", localCursor: api.kind === "desktop" && OS === "mac" },
   resolutionError: false,
   busy: false,
   error: null,

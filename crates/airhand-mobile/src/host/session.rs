@@ -499,6 +499,7 @@ mod tests {
                 privacy: false,
                 mode: airhand_proto::handshake::SessionMode::ViewOnly,
                 extension_position: None,
+                extension_local_cursor: false,
             },
         ));
         let lists = |host: &Host| -> Vec<serde_json::Value> {

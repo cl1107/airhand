@@ -380,6 +380,7 @@ pub struct Admitted {
     pub privacy: bool,
     pub mode: SessionMode,
     pub extension_position: Option<ExtensionPosition>,
+    pub extension_local_cursor: bool,
 }
 
 impl HostStreams {
@@ -424,6 +425,7 @@ impl HostStreams {
             privacy: r.intro.privacy,
             mode: r.intro.mode,
             extension_position: r.intro.extension_position,
+            extension_local_cursor: r.intro.extension_local_cursor == Some(true),
         };
         info!(
             session_id,

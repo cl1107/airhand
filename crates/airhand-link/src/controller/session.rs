@@ -344,6 +344,8 @@ pub enum SessionEvent {
         shared: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         position: Option<airhand_proto::handshake::ExtensionPosition>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        local_cursor: Option<bool>,
     },
     Applications {
         state: ApplicationState,
@@ -1024,6 +1026,7 @@ pub(super) async fn run(
                     landscape,
                     shared,
                     position,
+                    local_cursor,
                 } => {
                     let state = if state.is_known() {
                         state
@@ -1035,6 +1038,7 @@ pub(super) async fn run(
                         landscape,
                         shared,
                         position,
+                        local_cursor,
                     });
                 }
                 HostMsg::AutoUnlock { locked } => {
@@ -1608,9 +1612,21 @@ mod tests {
                 landscape: Some(false),
                 shared: false,
                 position: Some(airhand_proto::handshake::ExtensionPosition::Left),
+                local_cursor: None,
             })
             .unwrap(),
             json!({"type": "extension", "state": "starting", "landscape": false, "shared": false, "position": "left"})
+        );
+        assert_eq!(
+            serde_json::to_value(SessionEvent::Extension {
+                state: ExtensionState::On,
+                landscape: Some(true),
+                shared: false,
+                position: Some(airhand_proto::handshake::ExtensionPosition::Right),
+                local_cursor: Some(true),
+            })
+            .unwrap(),
+            json!({"type": "extension", "state": "on", "landscape": true, "shared": false, "position": "right", "localCursor": true})
         );
         assert_eq!(
             serde_json::to_value(SessionEvent::HostMute {

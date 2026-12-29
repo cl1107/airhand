@@ -312,6 +312,9 @@ pub enum HostMsg {
         /// 独立扩展屏的位置；省略表示不支持调整位置。
         #[n(3)]
         position: Option<crate::handshake::ExtensionPosition>,
+        /// 主机接受了独立扩展屏本地光标请求；旧版本或未开启时省略。
+        #[n(4)]
+        local_cursor: Option<bool>,
     },
     /// 应用会话：选择时是可选窗口列表，选中后只报告该窗口。first_seq 是该窗口的首帧序号，
     /// 控制和视频通道独立到达，换窗口时不能把上一窗口的在途帧显示在新窗口里。

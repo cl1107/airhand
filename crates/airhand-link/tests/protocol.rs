@@ -358,6 +358,7 @@ fn connect_options() -> (Value, ConnectOptions) {
             view_only: false,
             extension: None,
             extension_position: None,
+            extension_local_cursor: false,
         },
     )
 }
@@ -602,14 +603,18 @@ fn json_shapes_roundtrip() {
     let size = ext.extension.unwrap();
     assert_eq!((size.width, size.height), (1080, 2400));
     assert_eq!(ext.extension_position, None);
+    assert!(!ext.extension_local_cursor);
     let placed: ConnectOptions = serde_json::from_value(json!({
-        "extension": {"width": 1080, "height": 2400}, "extensionPosition": "left"
+        "extension": {"width": 1080, "height": 2400},
+        "extensionPosition": "left",
+        "extensionLocalCursor": true
     }))
     .unwrap();
     assert_eq!(
         placed.extension_position,
         Some(airhand_proto::handshake::ExtensionPosition::Left)
     );
+    assert!(placed.extension_local_cursor);
     assert!(
         serde_json::from_value::<ConnectOptions>(json!({"extensionPosition": "diagonal"})).is_err()
     );

@@ -274,6 +274,10 @@ export class RemoteSession implements GamepadTarget {
   extensionRotatable = false;
   extensionPositionSupported = false;
   extensionShared = false;
+  extensionLocalCursorAccepted = false;
+  get extensionLocalCursorRequested(): boolean {
+    return this.mode === "extension" && this.extension?.localCursor === true;
+  }
   /** 对方能不能接本机的手柄（hello 之后对方会说）；对方不能接（手机、版本旧）、还没说时为 null：不发手柄 */
   gamepadState: GamepadSupport | null = null;
   /** 对方插不上虚拟手柄的原因（英文技术信息） */
@@ -603,6 +607,7 @@ export class RemoteSession implements GamepadTarget {
     this.resetVirtualDisplays();
     this.extensionRotatable = this.extensionShared = false;
     this.extensionPositionSupported = false;
+    this.extensionLocalCursorAccepted = false;
     // 手柄也是：对方说了能接才发
     this.gamepadState = null;
     this.gamepadDetail = null;
@@ -635,6 +640,7 @@ export class RemoteSession implements GamepadTarget {
           ...(this.extension && {
             extension: { width: this.extension.width, height: this.extension.height },
             extensionPosition: this.extension.position ?? "right",
+            ...(this.extension.localCursor && { extensionLocalCursor: true }),
           }),
           ...(this.viewOnly && { viewOnly: true }),
           ...(this.application && { application: true }),
@@ -818,6 +824,7 @@ export class RemoteSession implements GamepadTarget {
     this.annotationGeneration = 0;
     this.stopUsbVideo();
     this.resetVirtualDisplays();
+    this.extensionLocalCursorAccepted = false;
     this.attempt.invalidate();
     clearTimeout(this.retryTimer);
     this.input.dispose();
@@ -970,6 +977,8 @@ export class RemoteSession implements GamepadTarget {
         this.extensionShared = !!ev.shared;
         this.extensionRotatable = typeof ev.landscape === "boolean" && !ev.shared;
         this.extensionPositionSupported = ev.position !== undefined;
+        this.extensionLocalCursorAccepted =
+          this.extensionLocalCursorRequested && ev.state === "on" && ev.localCursor === true;
         if (ev.state === "on" && ev.position) {
           this.extension = { ...this.extension, position: ev.position };
         }
@@ -1033,6 +1042,7 @@ export class RemoteSession implements GamepadTarget {
         this.annotationGeneration = 0;
         this.annotating = false;
         this.resetVirtualDisplays();
+        this.extensionLocalCursorAccepted = false;
         this.attempt.invalidate();
         clearTimeout(this.retryTimer);
         for (const input of this.inputs) input.reset();
@@ -1148,7 +1158,7 @@ export class RemoteSession implements GamepadTarget {
   /** 按每个画面（主窗口的、弹出窗口的）的显示比例缩放远端光标。系统和软件光标共用形状、热点、可见性。 */
   private applyCursor() {
     const { softwareCursor, immersive } = store.get();
-    const desktop = this.state === "live" && this.mode === "desktop" && !this.annotating
+    const desktop = this.state === "live" && (this.mode === "desktop" || !!this.extensionLocalCursorAccepted) && !this.annotating
       && this.hostPlatform !== "android" && this.hostPlatform !== "ios";
     // 键盘锁定也能让网页全屏。光标只看各自窗口的全屏状态，不看 document.fullscreenElement。
     const apply = (input: RemoteInput, fullscreen: boolean, scaleOf: () => number) => {
@@ -1165,7 +1175,7 @@ export class RemoteSession implements GamepadTarget {
   /** 一个画面上的本机指针：`input` 是这个画面上的鼠标，`scaleOf` 量出对方的一个物理像素在这里是几个 CSS 像素 */
   private cursorFor(input: RemoteInput, scaleOf: () => number): Cursor {
     if (this.viewOnly) return "default";
-    if (this.extensionState === "on") return "none"; // 电脑的真实指针已经画在画面里
+    if (this.extensionState === "on" && !this.extensionLocalCursorAccepted) return "none"; // 电脑的真实指针已经画在画面里
     // 游戏模式：光标在画面里（对方画的），本机指针锁定着不显示；没锁定时显示一个普通的指针，好去点画面、点工具栏
     if (input.mode === "game") return input.relative ? "none" : "default";
     // 发相对移动时本机指针的位置没有意义，不显示；用户按 Esc 解除了锁定、桌面模式下对方隐藏了光标，就显示一个普通的指针

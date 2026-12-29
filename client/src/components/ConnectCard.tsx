@@ -322,6 +322,16 @@ export function ConnectCard() {
           <ResolutionFields />
           <ExtensionPositionPicker value={resolution.position} disabled={busy}
             onChange={(position) => store.patchDraft({ resolution: { ...resolution, position } })} />
+          <label className="extension-toggle" htmlFor="extension-local-cursor">
+            <span>
+              <span>{t("extension.localCursor")}</span>
+              <span className="field-hint" id="extension-local-cursor-hint">{t("extension.localCursorHint")}</span>
+            </span>
+            <input id="extension-local-cursor" type="checkbox" className="switch" role="switch"
+              disabled={busy} checked={!!resolution.localCursor}
+              aria-describedby="extension-local-cursor-hint"
+              onChange={(e) => store.patchDraft({ resolution: { ...resolution, localCursor: e.target.checked } })} />
+          </label>
         </>}
         {terminal ? (
           <div className="terminal-explainer"><IconInfo size={20} /><p>{t("connect.terminalTip")}</p></div>

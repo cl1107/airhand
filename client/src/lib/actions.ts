@@ -55,7 +55,12 @@ export async function openSession(code: string, settings: QualitySettings, opts:
       store.patchDraft({ code, pairing: opts.pairing ?? "", mode, error: null, resolutionError: true });
       return;
     }
-    extension = { ...size, follow, position: draft.position ?? "right" };
+    extension = {
+      ...size,
+      follow,
+      position: draft.position ?? "right",
+      ...(draft.localCursor && { localCursor: true }),
+    };
   }
   // 仅观看绝不能复用能操作的标签。同一台电脑的不同应用仍可同时打开。
   const id = { server: target.server, code };
@@ -248,7 +253,10 @@ function rememberQuality(s: RemoteSession) {
 
 /** 输入偏好按设备记住（只更新已经记下的） */
 function rememberInputSettings(s: RemoteSession) {
-  setDevices(devices.patchDevice(store.get().devices, s, { mouse: s.mouseMode, swapCtrlCommand: s.swapCtrlCommand }));
+  setDevices(devices.patchDevice(store.get().devices, s, {
+    ...(s.mode === "desktop" && { mouse: s.mouseMode }),
+    swapCtrlCommand: s.swapCtrlCommand,
+  }));
 }
 
 export const renameDevice = (id: devices.DeviceId, name: string) =>

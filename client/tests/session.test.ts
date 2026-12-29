@@ -1488,7 +1488,7 @@ function storeHarness(api: object = {}) {
   const source = fs.readFileSync(new URL("../src/lib/store.ts", import.meta.url), "utf8")
     .replace(/^import[\s\S]*?from "[^"]+";\r?\n/gm, "");
   return vm.runInNewContext(stripTypeScriptTypes(source).replace(/\bexport\s+/g, "") + "\n({store, observeServer, selectedRelay, visibleRelay})", {
-    api, sameDevice, decoderSupport,
+    api, sameDevice, decoderSupport, OS: "mac",
     DEFAULT_PRESET: "balanced", TOOLBAR_EDGES: [], ENHANCE_LEVELS: [], SCROLL_STYLES: [],
   });
 }
@@ -2129,6 +2129,107 @@ test("扩展屏位置独立于横竖屏，只在独占且被控端支持时调�
   await s.start();
   assert.deepEqual(positions, ["left", "above"]);
   assert.equal(s.extensionPositionSupported, false);
+});
+
+test("Mac 默认连接同一块 Windows 虚拟屏时，扩展屏和普通桌面都不等视频帧就显示本机指针", async () => {
+  const { store } = storeHarness({ kind: "desktop" });
+  const draft = store.get().draft.resolution;
+  const size = extensionResolution(draft, { width: 2560, height: 1600 });
+  const displays = [
+    { index: 0, name: "Main", width: 1920, height: 1080, primary: true },
+    { index: 1, name: "Virtual", ...size, primary: false },
+  ];
+  for (const mode of ["desktop", "extension"]) {
+    let requested = false;
+    const h = sessionHarness(async (_code, _resume, opts) => {
+      requested = opts.extensionLocalCursor === true;
+      return granted;
+    });
+    h.sandbox.OS = "mac";
+    const s = h.create(mode, undefined, {}, { ...size, localCursor: draft.localCursor });
+    await s.start();
+    h.event({ ...windowsHello, displays, current: 1, shown: [1] });
+    s.refreshCursor();
+    if (mode === "extension") h.event({ type: "extension", state: "on", localCursor: requested });
+    assert.equal(s.screen.style.cursor, "default", mode);
+    assert.equal(requested, mode === "extension");
+    assert.equal(s.effectiveSettings().drawCursor, undefined);
+  }
+});
+
+test("扩展屏本地光标按会话协商：未确认回退远端光标，确认后复用普通桌面光标与游戏模式，重连与断线清除旧确认", async () => {
+  const attempts: any[] = [];
+  const h = sessionHarness(async (_code, _resume, opts) => {
+    attempts.push(plain(opts));
+    return { sid: 9, resume: [] };
+  });
+  const s = h.session;
+  Object.assign(s, {
+    mode: "extension",
+    cursorVisible: true,
+    cursorInFrame: false,
+    extension: { width: 2560, height: 1600, position: "right", localCursor: true },
+  });
+  await s.start();
+  s.state = "live";
+  s.hostPlatform = "windows";
+  assert.equal(attempts[0].extensionLocalCursor, true);
+
+  // 旧主机未返回 localCursor: true -> 回退原有远端绘制（不显示本机光标）
+  h.event({ type: "extension", state: "on", position: "right" });
+  assert.equal(s.extensionLocalCursorAccepted, false);
+  assert.equal(s.cursorFor(s.input, () => 1), "none");
+
+  // 新主机确认 localCursor: true -> 复用普通桌面光标逻辑
+  h.event({ type: "extension", state: "on", position: "right", localCursor: true });
+  assert.equal(s.extensionLocalCursorAccepted, true);
+  assert.equal(s.cursorFor(s.input, () => 1), "default");
+
+  // Windows 拖动/缩放窗口软件光标（cursorInFrame）沿用 store.localCursor 设置
+  s.cursorInFrame = true;
+  h.store.localCursor = true;
+  assert.equal(s.cursorFor(s.input, () => 1), "default");
+  h.store.localCursor = false;
+  assert.equal(s.cursorFor(s.input, () => 1), "none");
+  s.cursorInFrame = false;
+
+  // 游戏模式进出：进入时请求 drawCursor 且锁定隐藏本地光标，退出后恢复本地光标
+  s.input.mode = "game";
+  s.input.relative = true;
+  assert.equal(s.effectiveSettings().drawCursor, true);
+  assert.equal(s.cursorFor(s.input, () => 1), "none");
+  s.input.relative = false;
+  assert.equal(s.cursorFor(s.input, () => 1), "default");
+  s.input.mode = "desktop";
+  assert.equal(s.effectiveSettings().drawCursor, undefined);
+  assert.equal(s.cursorFor(s.input, () => 1), "default");
+
+  // 旋转中（starting）暂停确认，恢复 on 后重新生效
+  h.event({ type: "extension", state: "starting", position: "right", localCursor: true });
+  assert.equal(s.extensionLocalCursorAccepted, false);
+  h.event({ type: "extension", state: "on", position: "right", localCursor: true });
+  assert.equal(s.extensionLocalCursorAccepted, true);
+
+  // 断线与重连清除旧确认，重连继续携带请求选项
+  h.event({ type: "closed", reason: { kind: "serverLost" }, retry: false });
+  assert.equal(s.extensionLocalCursorAccepted, false);
+  s.sid = null;
+  await s.start();
+  assert.equal(s.extensionLocalCursorAccepted, false);
+  assert.equal(attempts[1].extensionLocalCursor, true);
+
+  // 未请求本地光标的会话：不发送 extensionLocalCursor，即使收到 localCursor: true 也不启用
+  const h2 = sessionHarness(async (_code, _resume, opts) => {
+    attempts.push(plain(opts));
+    return { sid: 10, resume: [] };
+  });
+  const s2 = h2.session;
+  Object.assign(s2, { mode: "extension", extension: { width: 2560, height: 1600, position: "right" } });
+  await s2.start();
+  assert.equal("extensionLocalCursor" in attempts[2], false);
+  h2.event({ type: "extension", state: "on", position: "right", localCursor: true });
+  assert.equal(s2.extensionLocalCursorAccepted, false);
+  assert.equal(s2.cursorFor(s2.input, () => 1), "none");
 });
 
 test("桌面和仅观看恢复本地显示方式，固定倍率与 Windows 缩放互不覆盖", () => {

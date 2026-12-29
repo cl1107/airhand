@@ -103,6 +103,7 @@ fn signal_and_handshake_layout() {
             mode: SessionMode::Desktop,
             route: None,
             extension_position: None,
+            extension_local_cursor: None,
         },
         "8601625043615785181e190fa0190438f500f580",
     );
@@ -119,6 +120,7 @@ fn signal_and_handshake_layout() {
             mode: SessionMode::Terminal,
             route: None,
             extension_position: None,
+            extension_local_cursor: None,
         },
         "8801625043615785181e190fa0190438f500f480f4f5",
     );
@@ -134,6 +136,7 @@ fn signal_and_handshake_layout() {
             mode: SessionMode::Application,
             route: None,
             extension_position: None,
+            extension_local_cursor: None,
         },
         "8801625043615785181e190fa0190438f500f480f402",
     );
@@ -149,6 +152,7 @@ fn signal_and_handshake_layout() {
             mode: SessionMode::ViewOnly,
             route: None,
             extension_position: None,
+            extension_local_cursor: None,
         },
         "8801625043615785181e190fa0190438f500f580f403",
     );
@@ -169,8 +173,25 @@ fn signal_and_handshake_layout() {
             mode,
             route: None,
             extension_position: Some(ExtensionPosition::Left),
+            extension_local_cursor: None,
         },
         "8a01625043615785181e190fa0190438f500f580f48304190438190780f601",
+    );
+    golden(
+        ControllerIntro {
+            version: SESSION_VERSION,
+            name: "PC".into(),
+            os: "W".into(),
+            settings: QualitySettings::default(),
+            audio: true,
+            view: vec![],
+            privacy: false,
+            mode,
+            route: None,
+            extension_position: Some(ExtensionPosition::Left),
+            extension_local_cursor: Some(true),
+        },
+        "8b01625043615785181e190fa0190438f500f580f48304190438190780f601f5",
     );
     golden(
         SessionMode::DeviceAction(DeviceAction::LockScreen),
@@ -194,6 +215,7 @@ fn signal_and_handshake_layout() {
             mode: SessionMode::Desktop,
             route: None,
             extension_position: None,
+            extension_local_cursor: None,
         },
         "8701625043615785181e190fa0190438f500f580f5",
     );
@@ -521,6 +543,7 @@ fn session_messages_layout() {
             landscape: None,
             shared: false,
             position: None,
+            local_cursor: None,
         },
         "82128103",
     );
@@ -530,6 +553,7 @@ fn session_messages_layout() {
             landscape: Some(false),
             shared: true,
             position: None,
+            local_cursor: None,
         },
         "82128303f4f5",
     );
@@ -539,8 +563,19 @@ fn session_messages_layout() {
             landscape: None,
             shared: false,
             position: Some(ExtensionPosition::Below),
+            local_cursor: None,
         },
         "82128403f6f403",
+    );
+    golden(
+        HostMsg::Extension {
+            state: ExtensionState::On,
+            landscape: Some(true),
+            shared: false,
+            position: Some(ExtensionPosition::Right),
+            local_cursor: Some(true),
+        },
+        "82128503f5f400f5",
     );
     golden(
         HostMsg::Gamepad {
@@ -864,5 +899,119 @@ fn paused_video_is_a_trailing_extension_of_the_old_quality_settings() {
         );
         let (new, _): (QualitySettings, bool) = framing::decode_known(&wire).unwrap();
         assert_eq!(new.sanitized(), paused);
+    }
+}
+
+#[test]
+fn extension_local_cursor_fields_are_backward_and_forward_compatible() {
+    #[derive(Decode, Debug, PartialEq, Eq)]
+    struct LegacyControllerIntro {
+        #[n(0)]
+        version: u16,
+        #[n(1)]
+        name: String,
+        #[n(2)]
+        os: String,
+        #[n(3)]
+        settings: QualitySettings,
+        #[n(4)]
+        audio: bool,
+        #[n(5)]
+        view: Vec<StreamView>,
+        #[cbor(n(6), default)]
+        privacy: bool,
+        #[cbor(n(7), default)]
+        mode: SessionMode,
+        #[n(8)]
+        route: Option<airhand_proto::handshake::RoutePolicy>,
+        #[n(9)]
+        extension_position: Option<ExtensionPosition>,
+    }
+
+    let unhex = |s: &str| -> Vec<u8> {
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    };
+
+    #[derive(Decode, Debug, PartialEq, Eq)]
+    enum LegacyHostMsg {
+        #[n(18)]
+        Extension {
+            #[n(0)]
+            state: ExtensionState,
+            #[n(1)]
+            landscape: Option<bool>,
+            #[cbor(n(2), default)]
+            shared: bool,
+            #[n(3)]
+            position: Option<ExtensionPosition>,
+        },
+    }
+
+    let mode = SessionMode::Extension(ExtensionResolution {
+        width: 2560,
+        height: 1600,
+    });
+    // 新控制端开启扩展屏本地光标：旧被控端忽略第 10 项并正常解码。
+    let intro = ControllerIntro {
+        version: SESSION_VERSION,
+        name: "Mac".into(),
+        os: "macOS".into(),
+        settings: QualitySettings::default(),
+        audio: true,
+        view: vec![],
+        privacy: false,
+        mode,
+        route: None,
+        extension_position: Some(ExtensionPosition::Right),
+        extension_local_cursor: Some(true),
+    };
+    let wire = framing::to_vec(&intro);
+    let legacy_intro: LegacyControllerIntro = framing::decode_known(&wire).unwrap();
+    assert_eq!(legacy_intro.mode, mode);
+    assert_eq!(legacy_intro.extension_position, Some(ExtensionPosition::Right));
+
+    // 旧控制端不带第 10 项：新被控端解出 None。
+    let old_intro_wire = unhex("8a01625043615785181e190fa0190438f500f580f48304190438190780f601");
+    let decoded_intro: ControllerIntro = framing::decode_known(&old_intro_wire).unwrap();
+    assert_eq!(decoded_intro.extension_local_cursor, None);
+    assert_eq!(decoded_intro.extension_position, Some(ExtensionPosition::Left));
+
+    // 新被控端确认 local_cursor = Some(true)：旧控制端忽略第 4 项并正常解码。
+    let ext_msg = HostMsg::Extension {
+        state: ExtensionState::On,
+        landscape: Some(true),
+        shared: false,
+        position: Some(ExtensionPosition::Right),
+        local_cursor: Some(true),
+    };
+    let ext_wire = framing::to_vec(&ext_msg);
+    let legacy_ext: LegacyHostMsg = framing::decode_known(&ext_wire).unwrap();
+    assert_eq!(
+        legacy_ext,
+        LegacyHostMsg::Extension {
+            state: ExtensionState::On,
+            landscape: Some(true),
+            shared: false,
+            position: Some(ExtensionPosition::Right),
+        }
+    );
+
+    // 旧被控端不带第 4 项：新控制端解出 local_cursor = None。
+    let old_ext_wire = unhex("82128403f6f403");
+    match framing::decode_known::<HostMsg>(&old_ext_wire).unwrap() {
+        HostMsg::Extension {
+            state,
+            position,
+            local_cursor,
+            ..
+        } => {
+            assert_eq!(state, ExtensionState::On);
+            assert_eq!(position, Some(ExtensionPosition::Below));
+            assert_eq!(local_cursor, None);
+        }
+        other => panic!("unexpected {other:?}"),
     }
 }

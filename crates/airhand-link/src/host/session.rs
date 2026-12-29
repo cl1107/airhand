@@ -728,6 +728,7 @@ mod tests {
             privacy: false,
             mode: Default::default(),
             extension_position: None,
+            extension_local_cursor: false,
         }
     }
 

@@ -461,6 +461,9 @@ pub struct ConnectOptions {
     pub extension: Option<airhand_proto::handshake::ExtensionResolution>,
     #[serde(default)]
     pub extension_position: Option<ExtensionPosition>,
+    /// 独立扩展屏使用控制端本地光标（默认关闭，保持原有远端绘制）。
+    #[serde(default)]
+    pub extension_local_cursor: bool,
 }
 
 #[derive(Clone)]
@@ -630,6 +633,7 @@ impl ControllerService {
                     return Err(Problem::failed("invalid extension resolution"));
                 }
                 intro.extension_position = opts.extension_position;
+                intro.extension_local_cursor = opts.extension_local_cursor.then_some(true);
                 SessionMode::Extension(size)
             }
             _ => return Err(Problem::failed("conflicting session modes")),

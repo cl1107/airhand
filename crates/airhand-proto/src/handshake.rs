@@ -235,6 +235,9 @@ pub struct ControllerIntro {
     /// 独立扩展屏相对本机桌面的位置。单独追加，旧被控端仍能读原来的 [4, 宽, 高]。
     #[n(9)]
     pub extension_position: Option<ExtensionPosition>,
+    /// 独立扩展屏是否由控制端本地绘制光标。仅开启时写入 `Some(true)`，省略或 `false` 时走原有远端绘制路径。
+    #[n(10)]
+    pub extension_local_cursor: Option<bool>,
 }
 
 #[derive(
