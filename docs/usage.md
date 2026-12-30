@@ -386,7 +386,7 @@ Desktop clients respect explicit settings from earlier versions. To override the
 
 ### Windows virtual display settings
 
-Install Airhand for all users with the [virtual display driver](#virtual-display) on the Windows host and update both ends. In a session, choose **Virtual display** on the desktop or web toolbar, **Virtual display settings** on the main Android phone/tablet menu, or **Virtual display settings** in the iPhone/iPad session menu.
+Install Airhand for all users with the [virtual display driver](#virtual-display) on the Windows host and update both ends. In a session, choose **Virtual display settings** on the desktop or web toolbar, **Virtual display settings** on the main Android phone/tablet menu, or **Virtual display settings** in the iPhone/iPad session menu.
 
 - **Desktop resolution** defaults to the host primary display. **Follow this screen** uses the controller screen’s pixel dimensions and orientation. **Custom** offers scaled presets or manual width and height (320–8192 each, at most 8192 × 4320 pixels total). Video quality limits only affect the stream.
 - **Windows display scale** starts as close as possible to the host primary display’s scale before switching, or Windows’ recommendation if the primary scale is unknown. Choose the recommended value or 100%, 125%, 150%, 175% or 200% to resize text and controls independently of local zoom. Available steps depend on Windows and the resolution. Per-display scaling may be unavailable, especially with custom system scaling. Check the actual values reported in the menu.
@@ -398,7 +398,7 @@ Install Airhand for all users with the [virtual display driver](#virtual-display
 
 Connect to a Windows **Remote desktop** from the **desktop app or web console**. Physical monitors can stay on and privacy mode isn’t required. The host needs the bundled MttVDD 26.12.3 or later. If you only see single-display settings, update the host and check that you installed the new [virtual display driver](#virtual-display).
 
-1. Choose **Virtual display → Add virtual display** on the toolbar. Select each display in the list to set its dimensions, Windows scale and position. For example, put a `1080 × 1920` portrait display to the right of a `2560 × 1440` display. You can add 1–4 displays, 320–8192 pixels per side, with a combined limit of 8192 × 4320 pixels.
+1. Choose **Virtual display settings → Add virtual display** on the toolbar. Select each display in the list to set its dimensions, Windows scale and position. For example, put a `1080 × 1920` portrait display to the right of a `2560 × 1440` display. You can add 1–4 displays, 320–8192 pixels per side, with a combined limit of 8192 × 4320 pixels.
 2. Choose **Apply layout**. Each display is attached to the outer edge of the desktop in list order. With no physical displays the first virtual one becomes primary. These are separate monitors on one Windows desktop, so you can drag windows between them. Use the [display menu](#multiple-displays) to switch, open separate windows or view up to four physical and virtual displays together.
 3. To remove one, select it, remove it and apply. **Remove all and use auto** clears the layout and restores the single-display behavior above. Displays are removed when control ends, with a grace period for reconnecting after a network outage. The layout is restored next time you control this device. The web console remembers it until you refresh the page.
 
@@ -419,7 +419,9 @@ This session shows only the new display. Controllers using the same resolution c
 
 ### Multiple displays
 
-When the remote computer has more than one display, the toolbar has a display button. By default you see one display: pick another in its menu to switch. Turn on **Show all displays at once** at the bottom of the menu to see all of them together, arranged the way they are on the remote desktop (side by side, stacked or offset, just like over there) and scaled to fit the window. Whichever one the mouse is over is the display you're controlling, and moving from one onto the next works like on the remote computer; keyboard, clipboard and sound work as with a single display. Click a display in the menu to go back to just that one.
+The display menu lists the displays currently available on the host. On Windows hosts that support virtual display settings, the menu shows the primary display and its resolution even when it’s the only one available. Use **Virtual display settings** to configure virtual displays.
+
+By default, the viewer follows the host’s primary display. Select another display from the menu to switch. Turn on **Show all displays at once** at the bottom of the menu to see all of them together, arranged the way they are on the remote desktop (side by side, stacked or offset, just like over there) and scaled to fit the window. Whichever one the mouse is over is the display you're controlling, and moving from one onto the next works like on the remote computer; keyboard, clipboard and sound work as with a single display. Click a display in the menu to go back to just that one.
 
 - Each display is its own video stream: encoded separately, with its own bitrate control and its own loss recovery, so one doesn't hold up another. The quality settings apply to each stream, so two displays take about twice the bandwidth (adaptive bitrate turns each one down when the network can't keep up). By default, each stream's resolution follows the size it's shown at in the window. Local scaling in the main window doesn't affect separate windows or overview thumbnails
 - Up to 4 displays at once (a phone only has one)

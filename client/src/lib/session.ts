@@ -335,10 +335,7 @@ export class RemoteSession implements GamepadTarget {
   private readonly opening = new Map<string, Popout>();
   /** 每一路画面的大小（像素） */
   private frames: { w: number; h: number }[] = [{ w: 16, h: 9 }];
-  /**
-   * 只看一个显示器时看哪个（同时看所有的时候它是第 0 路）：用户选的，还没选过时是对方开始时给的。按名字记着：
-   * 对方插拔显示器时序号可能变
-   */
+  /** 默认跟随主屏；手动选择或对方指定了非主屏时按名字跟随，插拔后序号可能变。 */
   private wantName: string | null = null;
   /** Worker 最近报告的平均解码耗时、音画同步状态（随下一次 stats 事件显示） */
   private decodeMs = 0;
@@ -623,7 +620,8 @@ export class RemoteSession implements GamepadTarget {
     const audio = this.audioEnabled && this.foreground;
     const view = this.extension ? [] : this.wantedView();
     this.placeCanvases(view.map((v) => v.display));
-    this.sentView = null;
+    // Hello 可能先于 connect 返回，必须让它能作废握手里沿用的旧序号。
+    this.sentView = view.length ? view : null;
     const clipboard = !this.viewOnly && this.clipboardSync;
     try {
       info = await this.link.connect(
@@ -683,7 +681,6 @@ export class RemoteSession implements GamepadTarget {
       if (sent.videoPaused && !current.videoPaused) this.view.requestKeyframe();
     }
     // 看哪几个显示器：对方按握手里的开始（空的是主显示器）。Hello 先到了的话，现在想看的可能已经不一样了
-    if (view.length) this.sentView = view;
     this.updateView(true);
     // 对方已经按握手里说的开始（或者没有开始）发声音；连接期间变了（例如切换了标签）再告诉对方
     this.audioOn = audio;
@@ -1542,11 +1539,16 @@ export class RemoteSession implements GamepadTarget {
 
   /** 对方说了现在的显示器列表和每一路画面是哪个显示器（对方没说的时候只有第 0 路） */
   private setShown(displays: DisplayInfo[], current: number, shown: number[] | undefined) {
+    // 补屏、撤屏时，同一序号可能已经指向另一块屏。即使分辨率相同也要重新选流。
+    if (this.sentView?.some(v => this.displays[v.display]?.name !== displays[v.display]?.name)) {
+      this.sentView = null;
+    }
+    if (!this.displays.length && this.wantName === null && !displays[current]?.primary) {
+      this.wantName = displays[current]?.name ?? null;
+    }
     this.displays = displays;
     this.currentDisplay = current;
     this.shown = shown?.length ? shown : [current];
-    // 第一次：只看一个显示器时就看对方开始时给的那个（主显示器）
-    if (this.wantName === null) this.wantName = displays[current]?.name ?? null;
     // 弹出去的显示器没了（对方拔掉了）、对方不能同时发好几路了：关掉它的窗口
     for (const name of [...this.popouts.keys()]) {
       if (this.maxStreams < 2 || (displays.length > 0 && !displays.some((d) => d.name === name))) this.dropPopout(name);
@@ -1623,7 +1625,7 @@ export class RemoteSession implements GamepadTarget {
   private wanted(): number[] {
     const n = this.displays.length;
     if (!n) return [];
-    let first = this.displays.findIndex((d) => d.name === this.wantName);
+    let first = this.displays.findIndex((d) => this.wantName === null ? d.primary : d.name === this.wantName);
     if (first < 0) first = this.currentDisplay < n ? this.currentDisplay : 0;
     const limit = Math.min(this.maxStreams, MAX_STREAMS);
     if (limit < 2) return [first];
@@ -2139,11 +2141,15 @@ export class RemoteSession implements GamepadTarget {
   selectDisplay(index: number) {
     if (this.extension) return;
     const d = this.displays[index];
-    if (d && this.isPopped(index)) this.dockDisplay(index);
-    if (!d || (!this.allDisplays && this.wantName === d.name && this.currentDisplay === index)) return;
+    if (!d) return;
+    if (this.isPopped(index)) this.dockDisplay(index);
+    const selected = this.wantName === null ? d.primary : this.wantName === d.name;
+    if (!this.allDisplays && selected && this.currentDisplay === index) return;
     this.releaseAll();
     this.allDisplays = false;
-    this.wantName = d.name;
+    if (!selected) this.wantName = d.name;
+    // 被控端还在显示别的屏时，允许用户重试上一次未生效的选择。
+    if (this.currentDisplay !== index) this.sentView = null;
     this.updateView(true);
     this.emit();
   }

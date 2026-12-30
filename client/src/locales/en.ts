@@ -468,6 +468,8 @@ const en: Record<MsgKey, Msg> = {
   "session.switchSession": "Switch to another connection",
   "session.switchDisplay": "Switch display",
   "session.display": "Display {n}",
+  "session.primaryDisplay": "Primary display",
+  "session.onlyDisplay": "Only one display is currently available on the host.",
   "session.primary": " (primary)",
   "session.allDisplays": "All displays",
   "session.showAll": "Show all displays at once",
@@ -685,7 +687,7 @@ const en: Record<MsgKey, Msg> = {
 
   // Privacy mode: the host decides how to hide the desktop and whether to block local input
   "connect.extension": "Extend display",
-  "virtual.title": "Virtual display",
+  "virtual.title": "Virtual display settings",
   "virtual.add": "Add virtual display",
   "virtual.number": "Virtual {n}",
   "virtual.remove": "Remove display {n}",

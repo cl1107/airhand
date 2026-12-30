@@ -530,6 +530,54 @@ test("多屏：同时看所有显示器时每一路按它在拼好的画面里�
   assert.equal(views().length, sent, "没变不重发");
 });
 
+function restoredDisplays() {
+  const main = { index: 0, name: "A", x: 0, y: 0, width: 1920, height: 1080, primary: true };
+  const virtual = { ...main, name: "B" };
+  const displays = [main, { ...virtual, index: 1, x: main.width, primary: false }];
+  return { virtual, displays };
+}
+
+test("首次只收到临时主屏时跟随恢复的主屏，手动选过的副屏仍按名称跟随", async () => {
+  const h = sessionHarness(async () => granted);
+  const s = h.create("desktop");
+  const { virtual, displays } = restoredDisplays();
+  await s.start();
+  h.event({ ...windowsHello, displays: [virtual] });
+  s.selectDisplay(0); // 点当前唯一的屏幕，不应把临时主屏固定下来。
+  const requests = () => h.calls.filter(c => c[0] === "view").map(c => c[2][0].display);
+  h.event({ type: "displays", displays, current: 1, shown: [1] });
+  assert.deepEqual(requests(), [0, 0]);
+  h.event({ type: "displays", displays, current: 0, shown: [0] });
+  s.selectDisplay(1);
+  h.event({ type: "displays", displays: [virtual], current: 0, shown: [0] });
+  h.event({ type: "displays", displays, current: 1, shown: [1] });
+  assert.deepEqual(requests().slice(2), [1, 0, 1]);
+});
+
+test("重连时虚拟屏临时占用主屏序号，主屏恢复后重新请求主屏，仍未切回时允许手动重试", async () => {
+  const h = sessionHarness(async () => granted);
+  const s = h.create("desktop");
+  const { virtual, displays } = restoredDisplays();
+  await s.start();
+  h.event({ ...windowsHello, displays });
+  h.event({ type: "closed", retry: true, reason: { kind: "serverLost" } });
+  const reconnect = s.start();
+  h.event({ ...windowsHello, displays: [virtual] });
+  await reconnect;
+  const views = () => h.calls.filter(c => c[0] === "view").map(c => c[2]);
+  const before = views().length;
+  assert.equal(before, 2, "Hello 先于连接返回时，也会更新握手里沿用的旧序号");
+  // Windows 又列出了主屏，被控端按名字跟着 B，现在第 0 路看的是序号 1。
+  h.event({ type: "displays", displays, current: 1, shown: [1] });
+  const primaryView = [{ display: 0, maxShort: 0 }];
+  assert.deepEqual(views().slice(before), [primaryView]);
+  s.selectDisplay(0);
+  assert.deepEqual(views().slice(before), [primaryView, primaryView]);
+  h.event({ type: "displays", displays, current: 0, shown: [0] });
+  s.selectDisplay(0);
+  assert.equal(views().length, before + 2, "已经切回主屏后不重复发送");
+});
+
 test("弹出窗口：一个显示器放到单独的窗口里，主窗口拼剩下的；每一路按各自的窗口要分辨率；关掉窗口就放回来", () => {
   const h = sessionHarness();
   const s = h.session;

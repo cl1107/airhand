@@ -42,6 +42,7 @@ import {
   IconPopIn,
   IconPopOut,
   IconPower,
+  IconSettings,
   IconShield,
   IconShieldOff,
   IconSliders,
@@ -155,9 +156,12 @@ export function SessionView({ s }: { s: RemoteSession }) {
   const multi = useStore((st) => st.sessions.length > 1);
   const title = useSessionTitle(s);
   const [menu, setMenu] = useState<Menu>(null);
+  const hasVirtualSettings = !!(s.virtualDisplay || s.virtualLayout);
+  const showDisplays = !s.extension && (s.displays.length > 1 || (hasVirtualSettings && s.displays.length === 1));
   useEffect(() => {
-    if (!s.virtualDisplay && !s.virtualLayout && menu === "virtualDisplay") setMenu(null);
-  }, [s.virtualDisplay, s.virtualLayout, menu]);
+    if (menu === "virtualDisplay" && !hasVirtualSettings) setMenu(null);
+    if (menu === "display" && !showDisplays && !s.extension) setMenu(null);
+  }, [hasVirtualSettings, showDisplays, s.extension, menu]);
   useEffect(() => {
     if (s.viewOnly) {
       setMenu(null);
@@ -347,20 +351,6 @@ export function SessionView({ s }: { s: RemoteSession }) {
               )}
             </>
           )}
-          {(s.virtualDisplay || s.virtualLayout) && (
-            <div className="menu-anchor">
-              <button className="tb-btn" title={t("virtual.title")} aria-label={t("virtual.title")} aria-expanded={menu === "virtualDisplay"}
-                disabled={!live} onClick={() => toggleMenu("virtualDisplay")}>
-                <IconMonitor size={17} /><span className="tb-label">{t("virtual.title")}</span><IconChevron size={14} />
-              </button>
-              {menu === "virtualDisplay" && (
-                <Dropdown onClose={closeMenu}>
-                  <VirtualDisplayPanel s={s} key={JSON.stringify(s.virtualLayout?.monitors.length
-                    ? s.virtualLayout.monitors : s.virtualDisplay?.settings)} />
-                </Dropdown>
-              )}
-            </div>
-          )}
           {s.extension && (
             <div className="menu-anchor">
               <button className="tb-btn" title={t("connect.extension")} aria-expanded={menu === "display"}
@@ -394,12 +384,13 @@ export function SessionView({ s }: { s: RemoteSession }) {
               )}
             </div>
           )}
-          {!s.extension && s.displays.length > 1 && (
+          {showDisplays && (
             <div className="menu-anchor">
               <button className="tb-btn" aria-expanded={menu === "display"} onClick={() => toggleMenu("display")} title={t("session.switchDisplay")}>
                 <IconMonitor size={17} />
                 <span>
-                  {showingAll ? t("session.allDisplays") : t("session.display", { n: s.currentDisplay + 1 })}
+                  {showingAll ? t("session.allDisplays") : s.displays[s.currentDisplay]?.primary
+                    ? t("session.primaryDisplay") : t("session.display", { n: s.currentDisplay + 1 })}
                 </span>
                 <IconChevron size={14} />
               </button>
@@ -454,6 +445,7 @@ export function SessionView({ s }: { s: RemoteSession }) {
                       </div>
                     );
                   })}
+                  {s.displays.length === 1 && <div className="dd-foot muted small">{t("session.onlyDisplay")}</div>}
                   {s.canShowAll && (
                     <>
                       <div className="dd-sep" />
@@ -483,6 +475,20 @@ export function SessionView({ s }: { s: RemoteSession }) {
             </div>
           )}
 
+          {hasVirtualSettings && (
+            <div className="menu-anchor">
+              <button className="tb-btn" title={t("virtual.title")} aria-label={t("virtual.title")} aria-expanded={menu === "virtualDisplay"}
+                disabled={!live} onClick={() => toggleMenu("virtualDisplay")}>
+                <IconSettings size={17} /><span className="tb-label">{t("virtual.title")}</span><IconChevron size={14} />
+              </button>
+              {menu === "virtualDisplay" && (
+                <Dropdown onClose={closeMenu}>
+                  <VirtualDisplayPanel s={s} key={JSON.stringify(s.virtualLayout?.monitors.length
+                    ? s.virtualLayout.monitors : s.virtualDisplay?.settings)} />
+                </Dropdown>
+              )}
+            </div>
+          )}
           <div className="menu-anchor">
             <button className="tb-btn" title={t("quality.title")} aria-label={t("session.quality")}
               aria-expanded={menu === "quality"} onClick={() => toggleMenu("quality")}>

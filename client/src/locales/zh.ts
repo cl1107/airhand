@@ -480,6 +480,8 @@ export default {
   "session.switchSession": "切换到其它连接",
   "session.switchDisplay": "切换显示器",
   "session.display": "显示器 {n}",
+  "session.primaryDisplay": "主屏",
+  "session.onlyDisplay": "对方当前只有一块可用显示器。",
   "session.primary": "（主）",
   "session.allDisplays": "全部显示器",
   "session.showAll": "同时显示所有显示器",
@@ -697,7 +699,7 @@ export default {
 
   // 防窥模式：对方决定遮挡方式和是否拦截本机键鼠
   "connect.extension": "扩展屏幕",
-  "virtual.title": "虚拟屏",
+  "virtual.title": "虚拟屏设置",
   "virtual.add": "添加虚拟屏",
   "virtual.number": "虚拟屏 {n}",
   "virtual.remove": "移除屏幕 {n}",
