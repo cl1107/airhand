@@ -45,13 +45,15 @@ enum Kind {
     Pad(u8, u16),
     /// 可靠的整笔标注，只有收回控制权时才丢弃。
     Annotation,
+    /// A one-shot credential: clear it on permission loss. Never coalesce or replay.
+    Credential,
     /// 不是输入的命令（切换显示器、请求关键帧、剪贴板……）：不会过时，不丢
     Command,
 }
 
 impl Kind {
     fn is_input(self) -> bool {
-        !matches!(self, Kind::Command | Kind::Annotation)
+        !matches!(self, Kind::Command | Kind::Annotation | Kind::Credential)
     }
 }
 
@@ -370,7 +372,9 @@ impl Sender {
         if self.view_only()
             && matches!(
                 msg,
-                ControllerMsg::Input { .. } | ControllerMsg::Annotate { .. }
+                ControllerMsg::Input { .. }
+                    | ControllerMsg::Annotate { .. }
+                    | ControllerMsg::Unlock(_)
             )
         {
             return Ok(());
@@ -389,6 +393,7 @@ impl Sender {
                 [InputEvent::Gamepad { pad, buttons, .. }] => (Kind::Pad(pad, buttons), (0, 0), *t),
                 _ => (Kind::Input, (0, 0), *t),
             },
+            ControllerMsg::Unlock(_) => (Kind::Credential, (0, 0), 0),
             ControllerMsg::Annotate { .. } => (Kind::Annotation, (0, 0), 0),
             _ => (Kind::Command, (0, 0), 0),
         };
@@ -464,6 +469,7 @@ impl Receiver {
                 }
             })
             .await
+            .map(|taken| taken.bytes)
     }
 }
 
@@ -567,6 +573,31 @@ mod tests {
                 InputEvent::ReleaseAll
             ]
         );
+    }
+
+    #[test]
+    fn view_ready_separates_input_for_different_owners_of_one_slot() {
+        use airhand_proto::session::DisplayStream;
+        let (tx, _rx) = channel();
+        let movement = |x| {
+            input(vec![InputEvent::MouseMove {
+                x,
+                y: 0.5,
+                stream: 0,
+            }])
+        };
+        tx.send(movement(0.25)).unwrap();
+        let owner = DisplayStream {
+            display: 1,
+            generation: 7,
+        };
+        tx.send(ControllerMsg::ViewReady(vec![owner])).unwrap();
+        tx.send(movement(0.75)).unwrap();
+        let queue = queued(&tx);
+        assert_eq!(queue.len(), 3);
+        assert_eq!(events(&queue[0]), events(&movement(0.25)));
+        assert!(matches!(&queue[1], ControllerMsg::ViewReady(shown) if shown == &[owner]));
+        assert_eq!(events(&queue[2]), events(&movement(0.75)));
     }
 
     #[test]
@@ -823,10 +854,15 @@ mod tests {
             action: airhand_proto::session::Annotation::Undo,
         };
         tx.send(input(vec![gamepad(0, 1, 0)])).unwrap();
+        let credential = ControllerMsg::Unlock(
+            airhand_proto::session::UnlockPassword::new("fixture".into()).unwrap(),
+        );
+        tx.send(credential.clone()).unwrap();
         tx.send(mark.clone()).unwrap();
         tx.send(ControllerMsg::Audio { enabled: true }).unwrap();
         tx.set_view_only(true);
         tx.send(mark).unwrap();
+        tx.send(credential).unwrap();
         tx.send(input(vec![gamepad(1, 2, 0)])).unwrap();
         assert!(tx.set_view_only(false), "unsolicited grant");
         tx.refresh_pads().unwrap();
@@ -878,7 +914,10 @@ mod tests {
             }])
         };
         tx.send(key(true)).unwrap();
-        tx.send(ControllerMsg::SelectDisplay { index: 1 }).unwrap();
+        tx.send(ControllerMsg::View {
+            streams: vec![airhand_proto::session::StreamView::display(1)],
+        })
+        .unwrap();
         tx.send(key(false)).unwrap();
         for i in tx.0.mail.lock().items_mut() {
             i.meta.at = Instant::now() - INPUT_MAX_AGE - Duration::from_millis(1);
@@ -886,7 +925,7 @@ mod tests {
         assert!(is_release(&decode(&rx.recv().await.unwrap())));
         assert!(matches!(
             decode(&rx.recv().await.unwrap()),
-            ControllerMsg::SelectDisplay { index: 1 }
+            ControllerMsg::View { streams } if streams == [airhand_proto::session::StreamView::display(1)]
         ));
         // 之后的输入照常发
         tx.send(key(true)).unwrap();

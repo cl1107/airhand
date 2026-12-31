@@ -1,47 +1,71 @@
-# Personal desktop builds
+# Personal desktop builds — Airhand 0.6
 
-`personal/desktop` contains the latest selected upstream release plus the patches from
-[PR #196](https://github.com/sqlpxc/airhand/pull/196). The original PR branch and the
-fork's default branch are intentionally left alone. Keep the upstream tag in the
-rebase base, not in the fork's release tag namespace.
+The upstream baseline is `v0.6.0` (7511e0fc98e784588c279db8c4f0dec1983c7292).
+The last Tauri-based personal desktop revision is 3bd45d3e4e62105b8f77a15d53bd87b86d13369b;
+the old installer draft and Git history remain available as rollback references.
+The three previously merged upstream changes (#406, #408, #409) are already included in v0.6.0.
 
-Pushes to `personal/desktop` in the fork build Apple silicon DMG and Windows x64
-NSIS installers. After both pass, the workflow saves a GitHub release draft
-with the installers and SHA-256 sums. GitHub Actions artifacts in a public
-repository are downloadable by signed-in readers; do not put a private relay,
-private keys, or signing credentials in these builds. The workflow
-does not publish the draft or change the fork's Latest release.
+## Compatibility / upgrade
 
-Existing relay settings are retained on upgrade; new installations start at
-localhost and must configure their relay in the app. Upstream auto-update is
-not enabled in the personal builds. The DMG is not notarized and the Windows
-installer is not Authenticode-signed. Verify the checksums before use.
+**Do not perform a mixed-version rollout.** Version 0.6 reorganizes the desktop,
+mobile, relay and web applications and does not automatically migrate 0.5
+settings. Follow upstream's upgrade guidance: back up data, keep working
+installation/access available, update matching endpoints together, and pair again
+if required. Uninstalling the iOS/Android app clears its local settings and saved
+devices. The AltStore source is independent of desktop builds; do not install a
+new phone client until the intended host and any relay are compatible.
 
-## Personal Mac signing
+## Personal functionality
 
-The Mac job signs the app with a fixed self-signed code signing certificate
-before creating the DMG. It mounts the finished image read-only and verifies
-the signature and designated requirement against the bundle ID and signing
-certificate. Local Tauri builds and upstream releases keep their own settings.
-The first switch from an ad-hoc build may require granting Screen Recording
-and Accessibility again. macOS can still show periodic privacy prompts.
+- Optional automatic unlock uses the operating system credential store on the
+  controller, keyed by the authenticated host public key. It is not a general
+  authentication bypass, password storage in a relay, or an agent/mobile/web
+  feature. Fresh pairing, read-only control, applications, and terminal sessions
+  must not initiate automatic unlock. Re-enable only for an explicitly selected
+  saved host as needed. OS lock-screen implementations can vary.
+- The Mac independent extension-screen connection requests local cursor rendering
+  by default, with an opt-out and fallback to host-drawn cursor when the host
+  does not confirm support. Game mode and view-only policy remain authoritative.
+- Desktop display selection follows the primary display by default across a
+  reconnect or changed virtual-screen topology. Retain a deliberate manual
+  selection where it remains identifiable instead of treating a recycled index
+  as the same monitor.
 
-Keep the self-hosted runner dedicated to trusted builds. The private key stays
-in the runner account’s `~/Library/Keychains/airhand-personal.keychain-db`.
-Back up that keychain securely before replacing the runner. Losing it or its
-password requires a new identity and may invalidate existing permissions.
+## Delivery
 
-The GitHub environment `personal-desktop` allows only the `personal/desktop`
-branch. Set `AIRHAND_MAC_RUNNER` to the registered runner name and store a
-random 32-byte lowercase hex password in the environment secret
-`AIRHAND_MAC_KEYCHAIN_PASSWORD`. Keep the password unchanged across builds.
-For first-time provisioning only, set `AIRHAND_MAC_CERT_SHA256` to
-`initialize`. After the first successful Mac job, replace it with the
-lowercase fingerprint printed as `Airhand certificate SHA-256`. With this
-pin, a missing keychain or a different certificate stops the build.
+The candidate branch `personal/upgrade-0.6.0` builds on GitHub-hosted runners;
+the candidate workflow never selects the owner's Mac mini. The owner-push
+production branch `personal/desktop` uses the dedicated non-admin Mac ARM64
+runner for its personal signing identity, and hosted Windows x64. The normal
+production workflow makes an owner-only draft release with both installers and
+SHA256SUMS.txt, without publishing a public Latest release. The Mac package is
+not Apple-notarized; Windows is not Authenticode-signed. The hosted candidate
+Mac package is ad-hoc signed and must not be substituted for the personal signed
+production package. A matching signing identity does not guarantee that macOS
+will preserve TCC permissions; confirm accessibility and Screen Recording.
 
-Before shipping a new rebase, confirm compatible relay/client versions and test
-a disposable Mac and Windows host (normal connection, manual unlock, opt-in
-automatic unlock, and view-only without automatic unlock). Both peers need
-the fork build for the opt-in feature. The fork uses its own message IDs to
-avoid collisions with upstream desktop features.
+Existing personal Mac keychain settings and its pinned certificate are retained.
+A missing or wrong signing key is a blocker, not a reason to silently replace it.
+Do not allow upstream automatic builds or untrusted PRs to run on the personal
+Mac mini. Never include private relay addresses or credentials in artifacts.
+
+## Acceptance checklist
+
+- Protocol/core tests: confirmed full-control unlock only, malformed/duplicate
+  requests are rejected, no credentials in logs or serialized profile.
+- Mac/Windows native builds and OS-specific installer validation; retain the
+  fixed signing identity and verify mounted DMG signature on owner runner.
+- Real controlled acceptance on a disposable matched-version pair: initial
+  pairing, reconnect and lock/unlock, failure without saved/valid password,
+  view-only and non-desktop modes without credential access.
+- Mac extension screen: local cursor, opt-out and unsupported-host fallback;
+  verify host cursor, game mode and reconnect.
+- Windows virtual displays: default follows primary on reconnect, explicit
+  manual selection survives a stable display, recycled index gets a fresh
+  picture, single-display settings remain accessible.
+- Compare native vs Auto on iOS on the same small-text sample and host scaling;
+  LAN direct and off-LAN relay are independent checks.
+
+Build and test reports are not a substitute for interactive acceptance on the
+actual paired hardware. No existing installed host is changed by building this
+branch.
