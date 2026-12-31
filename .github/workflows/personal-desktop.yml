@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: personal-desktop-${{ github.ref }}
+  group: personal-desktop-${{ github.ref }}${{ contains(github.event.head_commit.message, '[mac-only]') && '-mac-only' || '' }}
   cancel-in-progress: false
 
 defaults:
@@ -24,7 +24,7 @@ jobs:
       github.ref == 'refs/heads/personal/desktop'
     name: ${{ matrix.platform }}
     # Only the protected personal/desktop owner-push can select the private runner.
-    runs-on: ${{ fromJSON(matrix.runner) }}
+    runs-on: ${{ fromJSON(matrix.platform == 'macos-arm64' && '["self-hosted","macOS","ARM64"]' || '["windows-2025"]') }}
     environment:
       name: ${{ matrix.platform == 'macos-arm64' && 'personal-desktop' || 'personal-hosted-validation' }}
       deployment: false
@@ -32,11 +32,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: macos-arm64
-            runner: '["self-hosted","macOS","ARM64"]'
-          - platform: windows-x64
-            runner: '["windows-2025"]'
+        # Owner pushes marked [mac-only] validate Mac without queueing Windows.
+        platform: ${{ fromJSON(contains(github.event.head_commit.message, '[mac-only]') && '["macos-arm64"]' || '["macos-arm64","windows-x64"]') }}
     steps:
       - name: Require the dedicated non-admin Mac runner
         if: matrix.platform == 'macos-arm64'
@@ -48,6 +45,12 @@ jobs:
             echo "::error::Run the personal signing runner as a dedicated non-admin account."; exit 1;
           }
           xcodebuild -version
+      - name: Ensure the selected Xcode has the Metal toolchain
+        if: matrix.platform == 'macos-arm64'
+        run: |
+          if ! xcrun -sdk macosx metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
           xcrun -sdk macosx metal --version
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -92,7 +95,8 @@ jobs:
     if: >-
       github.event_name == 'push' && !github.event.deleted &&
       github.repository == 'cl1107/airhand' && github.actor_id == '21985353' &&
-      github.triggering_actor == github.repository_owner && github.ref == 'refs/heads/personal/desktop'
+      github.triggering_actor == github.repository_owner && github.ref == 'refs/heads/personal/desktop' &&
+      !contains(github.event.head_commit.message, '[mac-only]')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

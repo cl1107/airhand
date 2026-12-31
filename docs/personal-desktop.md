@@ -39,8 +39,12 @@ passed Windows tests and packaging, but hosted Mac acquisition repeatedly
 failed. The owner authorized Mac mini validation on the protected branch;
 full native tests run before signing and packaging, and the previous 0.5.8
 installers and branch remain available. Scheduled upstream builds stay hosted.
-The normal
-production workflow makes an owner-only draft release with both installers and
+Use `[mac-only]` in an owner-push commit message for Mac-only validation;
+Windows is not scheduled and the draft release step is skipped. A normal push
+builds both installers. The Mac runner downloads the selected Xcode's official
+Metal toolchain when absent, without sudo; a failed download must be resolved
+before building.
+The normal production workflow makes an owner-only draft release with both installers and
 SHA256SUMS.txt, without publishing a public Latest release. The Mac package is
 not Apple-notarized; Windows is not Authenticode-signed. A matching signing identity does not guarantee that macOS
 will preserve TCC permissions; confirm accessibility and Screen Recording.
