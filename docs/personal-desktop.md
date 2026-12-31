@@ -33,13 +33,14 @@ new phone client until the intended host and any relay are compatible.
 
 ## Delivery
 
-The candidate branch `personal/upgrade-0.6.0` builds on GitHub-hosted runners;
-the candidate workflow never selects the owner's Mac mini. The owner-push
-production branch `personal/desktop` uses the dedicated non-admin Mac ARM64
-runner for its personal signing identity, and hosted Windows x64. The normal
+The two explicitly owner-push branches `personal/upgrade-0.6.0` and
+`personal/desktop` use the dedicated non-admin Mac ARM64 runner and hosted
+Windows x64. This candidate exception was authorized for the 0.6 upgrade after
+GitHub-hosted Mac acquisition repeatedly failed. Only the production branch
+uses the personal signing identity; scheduled upstream builds stay hosted. The normal
 production workflow makes an owner-only draft release with both installers and
 SHA256SUMS.txt, without publishing a public Latest release. The Mac package is
-not Apple-notarized; Windows is not Authenticode-signed. The hosted candidate
+not Apple-notarized; Windows is not Authenticode-signed. The candidate
 Mac package is ad-hoc signed and must not be substituted for the personal signed
 production package. A matching signing identity does not guarantee that macOS
 will preserve TCC permissions; confirm accessibility and Screen Recording.
