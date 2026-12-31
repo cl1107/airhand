@@ -151,7 +151,7 @@ impl Page {
 }
 
 impl Remote {
-    pub(super) fn panel_allowed(&self, panel: Panel) -> bool {
+    pub(in crate::remote) fn panel_allowed(&self, panel: Panel) -> bool {
         let desktop = matches!(
             self.launch.mode,
             ConnectionMode::Control | ConnectionMode::Watch
