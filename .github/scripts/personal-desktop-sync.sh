@@ -21,32 +21,27 @@ done < <(git for-each-ref --sort=-version:refname --format='%(refname)' refs/tag
 base_name=${base#refs/tags/upstream/}
 if [[ "$base_name" != "$tag" ]]; then
   [[ "$(printf '%s\n%s\n' "$base_name" "$tag" | sort -V | tail -1)" == "$tag" ]] || { echo 'Refusing downgrade.' >&2; exit 1; }
-  git merge-base --is-ancestor "$base^{commit}" "$new"
-  count=$(git rev-list --count "$base..$old")
-  [[ "$count" -gt 0 ]]
-  git switch --detach "$old"
-  git rebase --reapply-cherry-picks --empty=stop --onto "$new" "$base"
-  head=$(git rev-parse HEAD)
-  [[ "$(git rev-list --count "$new..$head")" == "$count" ]]
-  git diff --check "$new..$head"
-  # Never modify or relax the existing owner-only Mac runner workflow.
-  git diff --exit-code "$old" "$head" -- .github/workflows/personal-desktop.yml
-  if git grep -n -i -e 'self-hosted' -e 'pull_request_target' "$head" -- .github/workflows ':!.github/workflows/personal-desktop.yml'; then
-    echo 'Unexpected privileged workflow; manual review required.' >&2; exit 1
-  fi
-  git range-diff "$base..$old" "$new..$head"
+  # Require the tested GPUI migration before any automatic promotion. A fork
+  # still based on 0.5.x must be migrated once by the owner.
+  git cat-file -e "$old:.github/scripts/personal-build.sh" || {
+    echo 'Personal GPUI migration has not landed yet.' >&2; exit 1;
+  }
+  # Snapshot the TRUSTED main script before changing the checkout.
+  merge_script="$RUNNER_TEMP/personal-merge-stable.sh"
+  git show "HEAD:.github/scripts/personal-merge-stable.sh" > "$merge_script"
+  head=$(bash "$merge_script" "$(git rev-parse "$base^{commit}")" "$old" "$new" "$tag")
 else
   head=$old
 fi
-# A failed packaging run can be resumed without another rebase/push. A completed
-# manual or scheduled release with both installers and checksum is a no-op.
-complete=$(gh api --paginate repos/cl1107/airhand/releases --jq   ".[] | select(.target_commitish == \"$head\") | [.assets[] | select(.state == \"uploaded\") | .name] | select(any(.[]; endswith(\"_macos-arm64.dmg\")) and any(.[]; endswith(\"_windows-x64-setup.exe\")) and any(.[]; . == \"SHA256SUMS.txt\")) | length")
+# The owner-push workflow is responsible for an already-current branch. A
+# scheduled no-op must not race it or silently replace its personally signed
+# Mac build with an ad-hoc one. Explicit rebuild remains a hosted-only recovery.
 echo "old=$old" >> "$GITHUB_OUTPUT"
 echo "head=$head" >> "$GITHUB_OUTPUT"
 echo "tag=$tag" >> "$GITHUB_OUTPUT"
-if [[ -n "$complete" && "${FORCE_BUILD:-false}" != true ]]; then
+if [[ "$head" == "$old" && "${FORCE_BUILD:-false}" != true ]]; then
   echo "build=false" >> "$GITHUB_OUTPUT"
-  echo "Already delivered: $tag at $head" >> "$GITHUB_STEP_SUMMARY"
+  echo "Already synchronized: $tag at $head; no duplicate build. Use explicit rebuild for recovery." >> "$GITHUB_STEP_SUMMARY"
 else
   git update-ref refs/heads/auto-build-candidate "$head"
   git bundle create "$RUNNER_TEMP/candidate.bundle" refs/heads/auto-build-candidate
