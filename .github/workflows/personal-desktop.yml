@@ -2,7 +2,7 @@ name: Personal desktop builds
 
 on:
   push:
-    branches: [personal/desktop, personal/upgrade-0.6.0]
+    branches: [personal/desktop]
 
 permissions:
   contents: read
@@ -21,12 +21,12 @@ jobs:
       github.event_name == 'push' && !github.event.deleted &&
       github.repository == 'cl1107/airhand' && github.actor_id == '21985353' &&
       github.triggering_actor == github.repository_owner &&
-      (github.ref == 'refs/heads/personal/desktop' || github.ref == 'refs/heads/personal/upgrade-0.6.0')
+      github.ref == 'refs/heads/personal/desktop'
     name: ${{ matrix.platform }}
-    # Only the owner-push production Mac build can select the private runner.
-    runs-on: ${{ fromJSON(matrix.platform == 'macos-arm64' && github.ref == 'refs/heads/personal/desktop' && '["self-hosted","macOS","ARM64"]' || matrix.hosted) }}
+    # Only the protected personal/desktop owner-push can select the private runner.
+    runs-on: ${{ fromJSON(matrix.runner) }}
     environment:
-      name: ${{ matrix.platform == 'macos-arm64' && github.ref == 'refs/heads/personal/desktop' && 'personal-desktop' || 'personal-hosted-validation' }}
+      name: ${{ matrix.platform == 'macos-arm64' && 'personal-desktop' || 'personal-hosted-validation' }}
       deployment: false
     timeout-minutes: 150
     strategy:
@@ -34,12 +34,12 @@ jobs:
       matrix:
         include:
           - platform: macos-arm64
-            hosted: '["xcode-27"]'
+            runner: '["self-hosted","macOS","ARM64"]'
           - platform: windows-x64
-            hosted: '["windows-2025"]'
+            runner: '["windows-2025"]'
     steps:
-      - name: Require the dedicated non-admin signing runner
-        if: matrix.platform == 'macos-arm64' && github.ref == 'refs/heads/personal/desktop'
+      - name: Require the dedicated non-admin Mac runner
+        if: matrix.platform == 'macos-arm64'
         env:
           SIGNING_RUNNER: ${{ vars.AIRHAND_MAC_RUNNER }}
         run: |
@@ -49,13 +49,6 @@ jobs:
           }
           xcodebuild -version
           xcrun -sdk macosx metal --version
-      - name: Select hosted Xcode and Metal
-        if: matrix.platform == 'macos-arm64' && github.ref == 'refs/heads/personal/upgrade-0.6.0'
-        run: |
-          [[ "$(uname -m)" == arm64 ]]
-          sudo xcode-select -s /Applications/Xcode_27.2.app
-          xcodebuild -version
-          xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
@@ -72,8 +65,7 @@ jobs:
           choco install nasm nsis -y --no-progress
           echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
           echo 'C:\Program Files (x86)\NSIS' >> "$GITHUB_PATH"
-      - name: Run core and native regression tests on hosted hardware only
-        if: matrix.platform == 'windows-x64' || github.ref == 'refs/heads/personal/upgrade-0.6.0'
+      - name: Run core and native regression tests
         run: bash .github/scripts/personal-build.sh "${{ matrix.platform }}" test
       - name: Build GPUI desktop installer
         env:
@@ -85,8 +77,8 @@ jobs:
           AIRHAND_MAC_KEYCHAIN_PASSWORD: ${{ secrets.AIRHAND_MAC_KEYCHAIN_PASSWORD }}
           AIRHAND_MAC_CERT_SHA256: ${{ vars.AIRHAND_MAC_CERT_SHA256 }}
         run: bash .github/scripts/personal-mac.sh "$(bash .github/scripts/personal-build.sh macos-arm64 name)"
-      - name: Stage hosted installer (Mac validation is ad-hoc only)
-        if: matrix.platform == 'windows-x64' || github.ref == 'refs/heads/personal/upgrade-0.6.0'
+      - name: Stage Windows installer
+        if: matrix.platform == 'windows-x64'
         run: bash .github/scripts/personal-build.sh "${{ matrix.platform }}" collect
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
