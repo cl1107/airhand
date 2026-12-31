@@ -620,8 +620,17 @@ impl Hub {
         };
         let title = launch.window_title();
         let workspace = self.workspace.clone();
-        let task = open_glass(window(&title, 1120., 720., cx), cx, move |window, cx| {
-            cx.new(|cx| Remote::new(launch, controller, workspace, window, cx))
+        let kind = if mode == ConnectionMode::Terminal {
+            preferences::WindowSizeKind::Terminal
+        } else {
+            preferences::WindowSizeKind::Session
+        };
+        let options = remembered_window(&title, kind, w.display(cx).map(|d| d.id()), cx);
+        let task = open_glass(options, cx, move |window, cx| {
+            cx.new(|cx| {
+                track_size(kind, window, cx);
+                Remote::new(launch, controller, workspace, window, cx)
+            })
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;

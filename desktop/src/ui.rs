@@ -1,3 +1,4 @@
+use crate::preferences::{self, ResizeTracker, SavedSize, WindowSizeKind};
 use airhand_link::{Problem, ServerState};
 use airhand_proto::handshake::ExtensionResolution;
 use gpui_kit::component::{
@@ -7,7 +8,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use serde::{Deserialize, Serialize};
 use std::{cell::Cell, rc::Rc, sync::Arc, time::Duration};
 
 pub const BLUE: u32 = 0x3262db;
@@ -438,52 +438,72 @@ pub fn apply_theme(theme: airhand_host::theme::Theme, cx: &mut App) {
     });
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
-pub(crate) struct SavedSize {
-    width: u32,
-    height: u32,
-}
-
-impl SavedSize {
-    pub(crate) fn valid(self) -> bool {
-        (850..=16384).contains(&self.width) && (540..=16384).contains(&self.height)
-    }
-}
-
 pub fn main_window(cx: &mut App) -> WindowOptions {
-    let saved = crate::preferences::saved_size(cx)
-        .filter(|size| size.valid())
-        .unwrap_or(SavedSize {
-            width: 1080,
-            height: 760,
-        });
-    let (mut width, mut height) = (saved.width as f32, saved.height as f32);
-    if let Some(display) = cx.primary_display() {
-        let area = display.bounds().size;
-        width = width.min(f32::from(area.width)).max(850.);
-        height = height.min(f32::from(area.height) - 64.).max(540.);
-    }
-    window("Airhand", width, height, cx)
+    remembered_window("Airhand", WindowSizeKind::Hub, None, cx)
 }
 
-pub fn track_size(w: &mut Window, cx: &mut Context<crate::hub::Hub>) {
-    let pending = Rc::new(Cell::new(None));
+pub fn remembered_window(
+    title: &str,
+    kind: WindowSizeKind,
+    display_id: Option<DisplayId>,
+    cx: &App,
+) -> WindowOptions {
+    let display = display_id
+        .and_then(|id| cx.find_display(id))
+        .or_else(|| cx.primary_display());
+    let area = display
+        .as_ref()
+        .map(|d| {
+            let size = d.visible_bounds().size;
+            SavedSize::new(
+                size.width.as_f32().floor() as u32,
+                size.height.as_f32().floor() as u32,
+            )
+        })
+        .filter(|s| s.width > 0 && s.height > 0);
+    let chosen = kind.initial(preferences::saved_size(kind, cx), area);
+    let min = area.map_or(kind.minimum(), |area| kind.minimum().fit(area));
+    let mut options = window(title, chosen.width as f32, chosen.height as f32, cx);
+    let display_id = display.map(|d| d.id());
+    options.display_id = display_id;
+    options.window_bounds = Some(WindowBounds::centered(
+        display_id,
+        size(px(chosen.width as f32), px(chosen.height as f32)),
+        cx,
+    ));
+    options.window_min_size = Some(size(px(min.width as f32), px(min.height as f32)));
+    options
+}
+
+fn normal_size(w: &Window) -> Option<SavedSize> {
+    if w.is_maximized() || w.is_fullscreen() {
+        return None;
+    }
+    if let WindowBounds::Windowed(bounds) = w.window_bounds() {
+        Some(SavedSize::new(
+            bounds.size.width.as_f32().round() as u32,
+            bounds.size.height.as_f32().round() as u32,
+        ))
+    } else {
+        None
+    }
+}
+
+pub fn track_size<V: 'static>(kind: WindowSizeKind, w: &mut Window, cx: &mut Context<V>) {
+    let pending = Rc::new(Cell::new(ResizeTracker::new(normal_size(w))));
     let next = pending.clone();
     cx.observe_window_bounds(w, move |_, w, cx| {
-        if let WindowBounds::Windowed(bounds) = w.window_bounds() {
-            let size = SavedSize {
-                width: f32::from(bounds.size.width).round() as u32,
-                height: f32::from(bounds.size.height).round() as u32,
-            };
-            if size.valid() {
-                next.set(Some((size, crate::preferences::generation(cx))));
-            }
+        let mut tracker = next.get();
+        let generation = preferences::generation(cx);
+        if let Some(size) = tracker.observe(kind, normal_size(w), generation) {
+            preferences::remember_size(kind, size, generation, cx);
         }
+        next.set(tracker);
     })
     .detach();
     cx.on_release(move |_, cx| {
-        if let Some((size, generation)) = pending.get() {
-            crate::preferences::save_size(size, generation, cx);
+        if let Some((size, generation)) = pending.get().pending {
+            preferences::save_size(kind, size, generation, cx);
         }
     })
     .detach();

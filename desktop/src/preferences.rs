@@ -1,7 +1,11 @@
 //! Console appearance is personal, even when the host is a system service.
 //! Only the update policy belongs to the installation.
 
+mod sizes;
 mod store;
+pub(crate) use sizes::ResizeTracker;
+use sizes::WindowSizes;
+pub use sizes::{SavedSize, WindowSizeKind};
 mod updates;
 pub(crate) use store::Worker;
 
@@ -19,9 +23,7 @@ use gpui_kit::{prelude::*, *};
 use serde::{Deserialize, Serialize};
 
 use crate::input::mapping::Keymaps;
-use crate::ui::{
-    SavedSize, apply_theme, capsule, column, field, icon, note, row, section, segment, tr,
-};
+use crate::ui::{apply_theme, capsule, column, field, icon, note, row, section, segment, tr};
 use crate::{remote::Toolbar, shell::Shell};
 use std::sync::Arc;
 
@@ -63,7 +65,7 @@ struct State {
     worker: Worker,
     appearance: Appearance,
     unsaved: bool,
-    size: Option<SavedSize>,
+    sizes: WindowSizes,
     generation: u64,
     resetting: bool,
     // Replace only the feedback task, never the already queued transaction.
@@ -86,14 +88,18 @@ impl Worker {
         let load = self.submit(|paths| {
             (
                 store::load_or_create(paths),
-                store::load_size(paths),
+                WindowSizes::new(WindowSizeKind::ALL.map(|kind| store::load_size(paths, kind))),
                 store::keymaps(paths),
             )
         });
         cx.spawn(async move |cx| {
-            let (saved, size, maps) = load
-                .await
-                .unwrap_or_else(|e| (Err(e.into()), None, Ok(Keymaps::default())));
+            let (saved, sizes, maps) = load.await.unwrap_or_else(|e| {
+                (
+                    Err(e.into()),
+                    WindowSizes::default(),
+                    Ok(Keymaps::default()),
+                )
+            });
             let unsaved = saved.is_err();
             let saved = saved.unwrap_or_else(|_| {
                 tracing::warn!("could not open UI preferences");
@@ -109,7 +115,7 @@ impl Worker {
                     worker: self,
                     appearance: saved.appearance,
                     unsaved,
-                    size,
+                    sizes,
                     generation: 0,
                     resetting: false,
                     appearance_save: None,
@@ -127,19 +133,24 @@ pub fn generation(cx: &App) -> u64 {
     cx.global::<State>().generation
 }
 
-pub fn saved_size(cx: &App) -> Option<SavedSize> {
-    cx.global::<State>().size
+pub fn saved_size(kind: WindowSizeKind, cx: &App) -> Option<SavedSize> {
+    cx.global::<State>().sizes.get(kind)
 }
 
-pub fn save_size(size: SavedSize, generation: u64, cx: &mut App) {
+pub fn remember_size(kind: WindowSizeKind, size: SavedSize, generation: u64, cx: &mut App) {
     let state = cx.global_mut::<State>();
-    if state.resetting || state.generation != generation {
+    if !state.resetting && state.generation == generation && size.valid(kind) {
+        state.sizes.remember(kind, size);
+    }
+}
+
+pub fn save_size(kind: WindowSizeKind, size: SavedSize, generation: u64, cx: &mut App) {
+    let state = cx.global::<State>();
+    if state.resetting || state.generation != generation || !state.sizes.latest(kind, size) {
         return;
     }
-    // Reopening from the tray need not wait for the disk transaction.
-    state.size = Some(size);
     drop(state.worker.submit(move |paths| {
-        if let Err(e) = store::save_size(paths, size) {
+        if let Err(e) = store::save_size(paths, kind, size) {
             tracing::warn!("could not save window size: {e:#}");
         }
     }));
@@ -200,7 +211,7 @@ pub fn reset(cx: &mut App) -> Task<Result<()>> {
             state.toolbar_save = None;
             state.appearance = defaults.appearance;
             state.unsaved = false;
-            state.size = None;
+            state.sizes = WindowSizes::default();
             cx.set_global(defaults.toolbar);
             defaults.appearance.apply(cx);
             Ok(())

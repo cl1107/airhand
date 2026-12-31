@@ -303,7 +303,7 @@ impl Desktop {
                     ui::open_glass(options, cx, move |w, cx| {
                         cx.activate(true);
                         cx.new(|cx| {
-                            ui::track_size(w, cx);
+                            ui::track_size(crate::preferences::WindowSizeKind::Hub, w, cx);
                             let mut hub = Hub::new(workspace, w, cx);
                             if let Some(target) = navigate {
                                 hub.navigate(target, w, cx);

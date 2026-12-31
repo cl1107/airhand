@@ -11,11 +11,11 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::sync::{oneshot, watch};
 
 use super::Appearance;
+use super::{SavedSize, WindowSizeKind};
 use crate::input::mapping::Keymaps;
-use crate::{remote::Toolbar, ui::SavedSize};
+use crate::remote::Toolbar;
 
 const SETTINGS: &str = "settings.json";
-const WINDOW: &str = "window.json";
 const KEYMAPS: &str = "keymaps.json";
 const KEYMAP_LIMIT: u64 = 1024 * 1024;
 const JSON_LIMIT: u64 = 64 * 1024;
@@ -166,14 +166,17 @@ pub(super) fn edit(paths: &DesktopPaths, change: impl FnOnce(&mut Settings)) -> 
     settings.save(dir)
 }
 
-pub(super) fn load_size(paths: &DesktopPaths) -> Option<SavedSize> {
-    json(read_regular(&paths.preferences.join(WINDOW), 1024).ok()?).ok()?
+pub(super) fn load_size(paths: &DesktopPaths, kind: WindowSizeKind) -> Option<SavedSize> {
+    let size: SavedSize =
+        json(read_regular(&paths.preferences.join(kind.file()), 1024).ok()?).ok()??;
+    size.valid(kind).then_some(size)
 }
 
-pub(super) fn save_size(paths: &DesktopPaths, size: SavedSize) -> Result<()> {
+pub(super) fn save_size(paths: &DesktopPaths, kind: WindowSizeKind, size: SavedSize) -> Result<()> {
+    ensure!(size.valid(kind), "invalid saved window size");
     let dir = &paths.preferences;
     let _guard = lock_directory(dir)?;
-    write_atomic(&dir.join(WINDOW), &serde_json::to_vec(&size)?)
+    write_atomic(&dir.join(kind.file()), &serde_json::to_vec(&size)?)
 }
 
 fn remove(path: &Path) -> Result<()> {
@@ -188,12 +191,19 @@ fn remove(path: &Path) -> Result<()> {
     Ok(std::fs::remove_file(path)?)
 }
 
+fn remove_sizes(dir: &Path) -> Result<()> {
+    for kind in WindowSizeKind::ALL {
+        remove(&dir.join(kind.file()))?;
+    }
+    Ok(())
+}
+
 pub(super) fn reset(paths: &DesktopPaths) -> Result<Settings> {
     let dir = &paths.preferences;
     let _guard = lock_directory(dir)?;
     let defaults = Settings::defaults();
     defaults.save(dir)?;
-    remove(&dir.join(WINDOW))?;
+    remove_sizes(dir)?;
     Ok(defaults)
 }
 
@@ -201,6 +211,41 @@ pub(super) fn reset(paths: &DesktopPaths) -> Result<Settings> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn each_window_kind_persists_independently_and_old_hub_size_survives_upgrade() {
+        let root = tempfile::tempdir().unwrap();
+        let p = DesktopPaths::isolated(root.path()).unwrap();
+        let hub = SavedSize::new(1234, 900);
+        let session = SavedSize::new(1600, 1000);
+        let popout = SavedSize::new(500, 300);
+        let terminal = SavedSize::new(1000, 650);
+        write_new(
+            &p.preferences.join("window.json"),
+            br#"{"width":1234,"height":900}"#,
+        )
+        .unwrap();
+        assert_eq!(load_size(&p, WindowSizeKind::Hub), Some(hub));
+        for (kind, size) in [
+            (WindowSizeKind::Session, session),
+            (WindowSizeKind::Popout, popout),
+            (WindowSizeKind::Terminal, terminal),
+        ] {
+            assert_eq!(load_size(&p, kind), None);
+            save_size(&p, kind, size).unwrap();
+            assert_eq!(load_size(&p, kind), Some(size));
+        }
+        assert_eq!(load_size(&p, WindowSizeKind::Hub), Some(hub));
+        assert_eq!(load_size(&p, WindowSizeKind::Session), Some(session));
+        write_atomic(&p.preferences.join(WindowSizeKind::Terminal.file()), b"{").unwrap();
+        assert_eq!(load_size(&p, WindowSizeKind::Terminal), None);
+        assert_eq!(load_size(&p, WindowSizeKind::Popout), Some(popout));
+        assert!(save_size(&p, WindowSizeKind::Session, popout).is_err());
+        reset(&p).unwrap();
+        for kind in WindowSizeKind::ALL {
+            assert!(!p.preferences.join(kind.file()).exists());
+        }
+    }
 
     #[test]
     fn keymaps_round_trip_without_overwriting_stale_or_damaged_data() {
@@ -242,7 +287,7 @@ mod tests {
         drop(worker.submit(|p| edit(p, |s| s.appearance.theme = Theme::Dark)));
         // GPUI creates the quit future, releases the window, then polls it.
         let quit = worker.shutdown();
-        drop(worker.submit(move |p| save_size(p, size)));
+        drop(worker.submit(move |p| save_size(p, WindowSizeKind::Hub, size)));
         assert!(!p.preferences.exists());
         resume.send(()).unwrap();
         quit.await;
@@ -251,7 +296,11 @@ mod tests {
         let saved = load_or_create(&p).unwrap();
         assert_eq!(saved.toolbar, toolbar);
         assert_eq!(saved.appearance.theme, Theme::Dark);
-        assert!(load_size(&p).unwrap().valid());
+        assert!(
+            load_size(&p, WindowSizeKind::Hub)
+                .unwrap()
+                .valid(WindowSizeKind::Hub)
+        );
         // The post-run fallback may observe an already completed GPUI drain.
         worker.shutdown().await;
         assert!(worker.submit(reset).await.is_err());
@@ -265,7 +314,7 @@ mod tests {
         let load = worker.submit(load_or_create);
         let motion = worker.submit(|p| edit(p, |s| s.appearance.reduce_motion = true));
         let size: SavedSize = serde_json::from_str(r#"{"width":1234,"height":900}"#).unwrap();
-        let window = worker.submit(move |p| save_size(p, size));
+        let window = worker.submit(move |p| save_size(p, WindowSizeKind::Hub, size));
         let reset = worker.submit(reset);
         let edit = worker.submit(|p| edit(p, |s| s.appearance.theme = Theme::Dark));
         worker.shutdown().await;
@@ -277,7 +326,7 @@ mod tests {
         let saved = load_or_create(&p).unwrap();
         assert!(!saved.appearance.reduce_motion);
         assert_eq!(saved.appearance.theme, Theme::Dark);
-        assert!(!p.preferences.join(WINDOW).exists());
+        assert!(!p.preferences.join(WindowSizeKind::Hub.file()).exists());
     }
 
     #[test]
@@ -296,7 +345,7 @@ mod tests {
         );
         assert!(!settings.appearance.reduce_motion);
         assert_eq!(settings.toolbar, Toolbar::default());
-        assert!(!p.preferences.join(WINDOW).exists());
+        assert!(!p.preferences.join(WindowSizeKind::Hub.file()).exists());
         let saved = br#"{
             "appearance": {"language":"zh","theme":"light"},
             "toolbar": {"edge":"bottom","pinned":false}
@@ -308,7 +357,7 @@ mod tests {
         assert_ne!(settings.toolbar, Toolbar::default());
         assert_eq!(fs::read(file).unwrap(), saved);
         write_new(
-            &p.preferences.join(WINDOW),
+            &p.preferences.join(WindowSizeKind::Hub.file()),
             br#"{"width":1234,"height":900}"#,
         )
         .unwrap();
@@ -325,7 +374,7 @@ mod tests {
         assert_eq!(settings.appearance.language, i18n::system());
         assert_eq!(settings.appearance.theme, Theme::System);
         assert_eq!(settings.toolbar, Toolbar::default());
-        assert!(!p.preferences.join(WINDOW).exists());
+        assert!(!p.preferences.join(WindowSizeKind::Hub.file()).exists());
         for file in untouched {
             assert_eq!(fs::read(file).unwrap(), b"keep");
         }

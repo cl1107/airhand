@@ -193,7 +193,7 @@ impl Remote {
                 ))
                 .on_click(cx.listener(move |this, _, w, cx| {
                     if w.is_window_active() && target.matches(this.sid(), &this.screens.shown) {
-                        this.open_popout(target.clone(), w.window_handle(), cx);
+                        this.open_popout(target.clone(), w, cx);
                     }
                 })),
             );
@@ -201,7 +201,7 @@ impl Remote {
         line
     }
 
-    fn open_popout(&mut self, target: Target, session: AnyWindowHandle, cx: &mut Context<Self>) {
+    fn open_popout(&mut self, target: Target, w: &Window, cx: &mut Context<Self>) {
         if !matches!(self.phase, Phase::Live) || self.terminal.is_some() {
             return;
         }
@@ -230,7 +230,7 @@ impl Remote {
         );
         let source = Rc::new(Source {
             remote: cx.weak_entity(),
-            session,
+            session: w.window_handle(),
             media: self.media.clone(),
             target,
             mirror,
@@ -239,10 +239,13 @@ impl Remote {
             siblings: self.popouts.clone(),
         });
         self.popouts.0[slot].replace(Rc::downgrade(&source));
-        let mut options = window(&title, 960., 600., cx);
-        options.window_min_size = Some(size(px(440.), px(260.)));
+        let kind = crate::preferences::WindowSizeKind::Popout;
+        let options = remembered_window(&title, kind, w.display(cx).map(|d| d.id()), cx);
         let task = gpui_kit::open_window(options, cx, move |w, cx| {
-            cx.new(|cx| Popout::new(source, w, cx))
+            cx.new(|cx| {
+                track_size(kind, w, cx);
+                Popout::new(source, w, cx)
+            })
         });
         cx.spawn(async move |remote, cx| {
             if let Err(error) = task.await {
